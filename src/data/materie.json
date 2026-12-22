@@ -12,7 +12,8 @@
     "breve": "Sociologia",
     "colore": 2,
     "appunti": "sociologia/da-studiare",
-    "pdf": "sociologia-appunti-completi.pdf"
+    "pdf": "sociologia-appunti-completi.pdf",
+    "allegatiPdf": ["manuale-schemi/sociologia-schemi-manuale.pdf"]
   },
   "SP-70056": { "slug": "storia-dottrine", "breve": "Storia delle dottrine", "colore": 3 },
   "SP-70005": { "slug": "inglese", "breve": "Inglese", "colore": 4 },

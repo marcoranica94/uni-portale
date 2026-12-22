@@ -15,6 +15,12 @@ export const FORMATI = {
 export type Formato = keyof typeof FORMATI;
 export type Modalita = 'scritto' | 'orale';
 
+export const SOCIOLOGIA = 'SP-70011';
+export const DIRITTO_PUBBLICO = 'SP-70001';
+export const PROVA_SOCIOLOGIA = { multiple: 15, beck: 2, minuti: FORMATI.completo.minuti };
+export const ALLENAMENTI = { manuale: 'Quiz sul manuale', beck: 'Allenamento su Beck', autonomo: 'Autocorrezione' } as const;
+export type Allenamento = keyof typeof ALLENAMENTI;
+
 /** Orale: tre domande aperte, come un'interrogazione; ogni risposta registrata e trascritta. */
 export const ORALE = { etichetta: 'Orale', aperte: 3, minuti: 20 } as const;
 
@@ -110,7 +116,7 @@ const RUBRICA_APERTURA = [
  * Un id per testo: se lo studente la cambia, la vecchia si archivia e lo storico resta coerente.
  */
 async function istruzioniApertura(codice: string, testo: string): Promise<D1PreparedStatement[]> {
-  const archivia = env.DB.prepare('UPDATE domande SET archiviata = 1 WHERE codice = ? AND nucleo = ?').bind(codice, APERTURA);
+  const archivia = env.DB.prepare("UPDATE domande SET archiviata = 1 WHERE codice = ? AND lotto = 'apertura'").bind(codice);
   if (!testo) return [archivia];
   const impronta = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(testo)))]
     .slice(0, 6)
@@ -135,7 +141,7 @@ async function istruzioniApertura(codice: string, testo: string): Promise<D1Prep
 
 /** Id della prima domanda fissa attiva della materia, se c'è. */
 async function idApertura(codice: string): Promise<string | null> {
-  const r = await env.DB.prepare('SELECT id FROM domande WHERE codice = ? AND nucleo = ? AND archiviata = 0 LIMIT 1').bind(codice, APERTURA).first<{ id: string }>();
+  const r = await env.DB.prepare("SELECT id FROM domande WHERE codice = ? AND lotto = 'apertura' AND archiviata = 0 LIMIT 1").bind(codice).first<{ id: string }>();
   return r?.id ?? null;
 }
 
@@ -276,32 +282,60 @@ export async function creaSimulazione(
   modalita: Modalita = 'scritto',
   dalVivo = false,
   bersaglio: Bersaglio | null = null,
+  allenamento: Allenamento | null = null,
 ): Promise<string | null> {
   const p = await getProfilo(codice);
+  const provaSociologia = codice === SOCIOLOGIA && formato === 'completo' && !bersaglio
+    && modalita === 'scritto' && (allenamento === null || allenamento === 'autonomo');
+  const ripassoDiritto = codice === DIRITTO_PUBBLICO && allenamento === 'autonomo';
   const f =
-    modalita === 'orale'
+    modalita === 'orale' || ripassoDiritto
       ? { multiple: 0, aperte: p.domandeOrale, minuti: ORALE.minuti }
-      : bersaglio
-        ? CAPITOLO.scritto
-        : formato === 'completo'
-          ? { multiple: p.multipleScritto, aperte: p.aperteScritto, minuti: FORMATI.completo.minuti }
-          : FORMATI.breve;
+      : allenamento === 'manuale'
+        ? { multiple: 15, aperte: 0, minuti: 15 }
+        : allenamento === 'beck'
+          ? { multiple: 5, aperte: 2, minuti: 25 }
+          : provaSociologia
+            ? { multiple: PROVA_SOCIOLOGIA.multiple, aperte: PROVA_SOCIOLOGIA.beck, minuti: PROVA_SOCIOLOGIA.minuti }
+            : bersaglio
+              ? CAPITOLO.scritto
+              : formato === 'completo'
+                ? { multiple: p.multipleScritto, aperte: p.aperteScritto, minuti: FORMATI.completo.minuti }
+                : FORMATI.breve;
   const filt = bersaglio ? filtro(bersaglio) : null;
-  const pesca = async (tipo: 'multipla' | 'aperta', n: number) =>
-    n <= 0
-      ? []
-      : (
-          await env.DB.prepare(`SELECT id FROM domande WHERE codice = ? AND tipo = ? AND archiviata = 0 AND nucleo != 'APERTURA'${filt ? ` AND ${filt.sql}` : ''} ORDER BY usata ASC, RANDOM() LIMIT ?`)
-            .bind(...(filt ? [codice, tipo, filt.valore, n] : [codice, tipo, n]))
-            .all<{ id: string }>()
-        ).results.map((r) => r.id);
-  // Orale completo: se lo studente ha fissato una prima domanda, esce sempre per prima e conta tra le domande dell'orale.
-  const apertura = modalita === 'orale' && !bersaglio ? await idApertura(codice) : null;
-  // Scritto mirato: se mancano multiple, completa con aperte (e viceversa) pur di restare sul bersaglio.
-  let multiple = await pesca('multipla', f.multiple);
-  let aperte = await pesca('aperta', f.aperte - (apertura ? 1 : 0) + (bersaglio && modalita === 'scritto' ? f.multiple - multiple.length : 0));
-  if (apertura) aperte = [apertura, ...aperte];
+  const pesca = async (tipo: Domanda['tipo'], n: number, lotto?: string): Promise<string[]> => {
+    if (n <= 0) return [];
+    const condizioni = `codice = ? AND tipo = ? AND archiviata = 0 AND nucleo != 'APERTURA'${filt ? ` AND ${filt.sql}` : ''}${lotto ? ' AND lotto = ?' : ''}`;
+    const sql = lotto
+      ? `SELECT id FROM (
+           SELECT id, usata, ROW_NUMBER() OVER (PARTITION BY ${lotto === 'manuale-esame' ? 'nucleo' : 'file'} ORDER BY usata, RANDOM()) AS giro
+           FROM domande WHERE ${condizioni}
+         ) ORDER BY usata, giro, RANDOM() LIMIT ?`
+      : `SELECT id FROM domande WHERE ${condizioni} ORDER BY usata, RANDOM() LIMIT ?`;
+    const { results } = await env.DB.prepare(sql)
+      .bind(codice, tipo, ...(filt ? [filt.valore] : []), ...(lotto ? [lotto] : []), n)
+      .all<{ id: string }>();
+    return results.map((r) => r.id);
+  };
+
+  const apertura = (modalita === 'orale' || ripassoDiritto) && !bersaglio ? await idApertura(codice) : null;
+  const lottoMultiple = provaSociologia || allenamento === 'manuale' ? 'manuale-esame'
+    : allenamento === 'beck' ? 'beck-esame' : undefined;
+  const lottoAperte = provaSociologia || allenamento === 'beck' ? 'beck-esame'
+    : ripassoDiritto ? 'diritto-esame' : undefined;
+  let multiple = await pesca('multipla', f.multiple, lottoMultiple);
+  const collegamenti = ripassoDiritto && apertura && f.aperte >= 2 ? await pesca('aperta', 1, 'discorsi-esame') : [];
+  const nAperte = f.aperte - (apertura ? 1 : 0) - collegamenti.length + (bersaglio && modalita === 'scritto' ? f.multiple - multiple.length : 0);
+  let aperte = await pesca('aperta', nAperte, lottoAperte);
+  if (apertura) aperte = [apertura, ...collegamenti, ...aperte];
   if (bersaglio && modalita === 'scritto' && aperte.length < f.aperte) multiple = await pesca('multipla', f.multiple + f.aperte - aperte.length);
+  if ((provaSociologia || allenamento) && (multiple.length !== f.multiple || aperte.length !== f.aperte)) return null;
+  if (provaSociologia) {
+    const libera = await env.DB.prepare('SELECT id FROM domande WHERE id = ? AND archiviata = 0')
+      .bind('sociologia-tema-libero').first<{ id: string }>();
+    if (!libera) return null;
+    aperte.push(libera.id);
+  }
   const scelte = [...multiple.map((id) => ({ id, tipo: 'multipla' as const })), ...aperte.map((id) => ({ id, tipo: 'aperta' as const }))];
   if (!scelte.length) return null;
   if (bersaglio && scelte.length < (modalita === 'orale' ? CAPITOLO.minimoOrale : CAPITOLO.minimo)) return null;
@@ -309,7 +343,7 @@ export async function creaSimulazione(
   const id = crypto.randomUUID();
   const minuti = modalita === 'orale' && bersaglio ? Math.max(8, Math.round((ORALE.minuti * scelte.length) / Math.max(1, p.domandeOrale))) : f.minuti;
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO simulazioni (id, codice, formato, minuti, modalita, dal_vivo, capitolo, argomento) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(
+    env.DB.prepare('INSERT INTO simulazioni (id, codice, formato, minuti, modalita, dal_vivo, capitolo, argomento, allenamento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(
       id,
       codice,
       formato,
@@ -318,6 +352,7 @@ export async function creaSimulazione(
       modalita === 'orale' && dalVivo ? 1 : 0,
       bersaglio?.tipo === 'capitolo' ? bersaglio.valore : null,
       bersaglio?.tipo === 'argomento' ? bersaglio.valore : null,
+      allenamento,
     ),
     ...scelte.map((s, i) => env.DB.prepare('INSERT INTO risposte (simulazione, ordine, domanda, massimo) VALUES (?, ?, ?, ?)').bind(id, i + 1, s.id, PUNTI[s.tipo])),
     ...scelte.map((s) => env.DB.prepare('UPDATE domande SET usata = usata + 1 WHERE id = ?').bind(s.id)),
@@ -325,7 +360,7 @@ export async function creaSimulazione(
   // Orale dal vivo: la prima domanda la formula il docente dalle istruzioni; quella della banca resta di riserva.
   if (modalita === 'orale' && dalVivo && !bersaglio) await chiediProssima(id, 1);
   if (bersaglio) await riforniscoBersaglioSeServe(codice, bersaglio, modalita);
-  else await riforniscoSeServe(codice, modalita);
+  else if (!allenamento && !provaSociologia) await riforniscoSeServe(codice, modalita);
   return id;
 }
 
@@ -501,6 +536,7 @@ export interface Simulazione {
   dal_vivo: number;
   capitolo: string | null;
   argomento: string | null;
+  allenamento: Allenamento | null;
 }
 
 export interface Esito {
@@ -552,9 +588,9 @@ export async function getSimulazione(id: string): Promise<{ sim: Simulazione; ri
 }
 
 export async function storico(codice: string, limite = 5) {
-  const { results } = await env.DB.prepare('SELECT id, formato, modalita, stato, creata, voto, punti, massimo, capitolo, argomento FROM simulazioni WHERE codice = ? ORDER BY creata DESC LIMIT ?')
+  const { results } = await env.DB.prepare('SELECT id, formato, modalita, stato, creata, voto, punti, massimo, capitolo, argomento, allenamento FROM simulazioni WHERE codice = ? ORDER BY creata DESC LIMIT ?')
     .bind(codice, limite)
-    .all<Pick<Simulazione, 'id' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento'>>();
+    .all<Pick<Simulazione, 'id' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento' | 'allenamento'>>();
   return results;
 }
 
@@ -568,6 +604,7 @@ export async function consegna(id: string, valori: Map<number, string>): Promise
   const aggiornamenti: D1PreparedStatement[] = [];
   const daCorreggere: RichiestaCorrezione['risposte'] = [];
   let punti = 0;
+  const autocorrezione = dati.sim.allenamento === 'autonomo' || dati.sim.allenamento === 'beck';
 
   for (const r of dati.risposte) {
     const v = (valori.get(r.ordine) ?? (dati.sim.modalita === 'orale' ? r.risposta ?? '' : '')).trim();
@@ -576,6 +613,9 @@ export async function consegna(id: string, valori: Map<number, string>): Promise
       const p = giusta ? r.massimo : 0;
       punti += p;
       aggiornamenti.push(env.DB.prepare('UPDATE risposte SET risposta = ?, punti = ? WHERE simulazione = ? AND ordine = ?').bind(v || null, p, id, r.ordine));
+    } else if (autocorrezione) {
+      aggiornamenti.push(env.DB.prepare('UPDATE risposte SET risposta = ? WHERE simulazione = ? AND ordine = ?')
+        .bind(v.slice(0, 8000) || null, id, r.ordine));
     } else if (!v) {
       aggiornamenti.push(
         env.DB.prepare('UPDATE risposte SET risposta = NULL, punti = 0, esito = ? WHERE simulazione = ? AND ordine = ?').bind(
@@ -603,12 +643,12 @@ export async function consegna(id: string, valori: Map<number, string>): Promise
     }
   }
 
-  const massimo = dati.risposte.reduce((s, r) => s + r.massimo, 0);
+  const massimo = dati.risposte.reduce((s, r) => s + (autocorrezione && r.domanda.tipo === 'aperta' ? 0 : r.massimo), 0);
   const stato = daCorreggere.length ? 'in_correzione' : 'corretta';
   aggiornamenti.push(
     env.DB.prepare(
       `UPDATE simulazioni SET stato = ?, consegnata = ?, punti = ?, massimo = ?, voto = ?, corretta = ? WHERE id = ?`,
-    ).bind(stato, adesso(), punti, massimo, stato === 'corretta' ? votoDa(punti, massimo) : null, stato === 'corretta' ? adesso() : null, id),
+    ).bind(stato, adesso(), punti, massimo, stato === 'corretta' && !autocorrezione ? votoDa(punti, massimo) : null, stato === 'corretta' ? adesso() : null, id),
   );
   await env.DB.batch(aggiornamenti);
   // Le multiple sono già corrette: i loro errori diventano subito carte da ripassare.
@@ -766,8 +806,8 @@ export async function giorniDiStudio() {
 export async function ultimiEsiti() {
   const { results } = await env.DB.prepare(
     `SELECT codice, COUNT(*) AS n,
-            (SELECT voto FROM simulazioni s2 WHERE s2.codice = s.codice AND s2.stato = 'corretta' ORDER BY creata DESC LIMIT 1) AS voto
-       FROM simulazioni s WHERE stato = 'corretta' GROUP BY codice`,
+            (SELECT voto FROM simulazioni s2 WHERE s2.codice = s.codice AND s2.stato = 'corretta' AND s2.voto IS NOT NULL ORDER BY creata DESC LIMIT 1) AS voto
+       FROM simulazioni s WHERE stato = 'corretta' AND voto IS NOT NULL GROUP BY codice`,
   ).all<{ codice: string; n: number; voto: number | null }>();
   return new Map(results.map((r) => [r.codice, { n: r.n, voto: r.voto }]));
 }

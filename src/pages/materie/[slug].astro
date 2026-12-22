@@ -5,7 +5,7 @@ import TipoEsame from '../../components/TipoEsame.astro';
 import { getMaterie } from '../../lib/percorso';
 import { getVoti, statoMateria, votoTesto } from '../../lib/voti';
 import { getKit, ultimoLavoro, statoAgenti } from '../../lib/coda';
-import { contaBanca, storico, FORMATI, ORALE, CAPITOLO, getProfilo, padronanzaCompleta, pianoMateria, giornoRoma } from '../../lib/simulazioni';
+import { contaBanca, storico, FORMATI, SOCIOLOGIA, DIRITTO_PUBBLICO, PROVA_SOCIOLOGIA, ALLENAMENTI, ORALE, CAPITOLO, getProfilo, padronanzaCompleta, pianoMateria, giornoRoma } from '../../lib/simulazioni';
 import { prossimoCapitolo, maggioranza, type StatoPadronanza, type MotivoCapitolo } from '../../lib/calcoli';
 import Emiciclo from '../../components/Emiciclo.astro';
 import StatoCapitolo from '../../components/StatoCapitolo.astro';
@@ -36,6 +36,8 @@ const domandeInLavorazione = !!lavoroDomande && (lavoroDomande.stato === 'in_cod
 const simulazioni = m.codice ? await storico(m.codice, 8) : [];
 const nonFinite = simulazioni.filter((s) => s.stato === 'in_corso').length;
 const scritto = m.esame.tipo === 'Scritto';
+const sociologia = m.codice === SOCIOLOGIA;
+const dirittoPubblico = m.codice === DIRITTO_PUBBLICO;
 const oraleEsame = m.esame.tipo === 'Orale';
 const giornoBreve = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' });
 const giorno = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Rome' });
@@ -46,7 +48,7 @@ const ESITI: Record<string, string> = {
   'senza-kit': 'Prepara prima il kit d\'esame: le domande nascono da lì.',
   'domande-in-coda': "Richiesta inviata: l'agente locale preparerà nuove domande appena è acceso.",
   'profilo-salvato': "Istruzioni salvate: valgono per le prossime domande e correzioni.",
-  'senza-domande': 'La banca di domande è vuota: preparala prima.',
+  'senza-domande': 'La banca non contiene ancora abbastanza domande per questa prova.',
   'simulazione-eliminata': 'Simulazione eliminata dallo storico.',
   'non-finite-eliminate': 'Simulazioni da finire eliminate dallo storico.',
 };
@@ -247,10 +249,35 @@ const esito =
         <h2 id="simula-titolo">Simulazione d'esame</h2>
         {!scritto && !oraleEsame ? (
           <p class="muted">Per questo tipo d'esame la simulazione non è ancora disponibile.</p>
-        ) : !kit ? (
-          <p class="muted">Prima serve il kit d'esame: dalle sue rubriche nascono le domande.</p>
+        ) : sociologia && banca && banca.totale > 0 ? (
+          <>
+            <form method="post" action="/api/simulazioni" class="avvio">
+              <input type="hidden" name="codice" value={m.codice!} />
+              <input type="hidden" name="formato" value="completo" />
+              <p>{PROVA_SOCIOLOGIA.multiple} crocette sul manuale, {PROVA_SOCIOLOGIA.beck} aperte su Beck e 1 aperta su un argomento a scelta. Hai {PROVA_SOCIOLOGIA.minuti} minuti.</p>
+              <label class="vivo">
+                <input type="checkbox" name="allenamento" value="autonomo" checked />
+                <span>Autocorrezione senza AI</span>
+              </label>
+              <button class="btn btn--primary" type="submit">Inizia la prova completa</button>
+            </form>
+            <form method="post" action="/api/simulazioni" class="avvio">
+              <input type="hidden" name="codice" value={m.codice!} />
+              <button class="btn" type="submit" name="allenamento" value="manuale">Manuale · 15 crocette</button>
+              <button class="btn" type="submit" name="allenamento" value="beck">Beck · 5 crocette e 2 aperte</button>
+            </form>
+          </>
         ) : banca && banca.totale > 0 ? (
           oraleEsame ? (
+          <>
+          {dirittoPubblico && (
+            <form method="post" action="/api/simulazioni" class="avvio">
+              <input type="hidden" name="codice" value={m.codice!} />
+              <input type="hidden" name="allenamento" value="autonomo" />
+              <p>Rispondi a voce o prendi appunti. Dopo la consegna trovi risposte modello e punti chiave per autocorreggerti.</p>
+              <button class="btn btn--primary" type="submit">Allenati all’orale senza AI</button>
+            </form>
+          )}
           <form method="post" action="/api/simulazioni" class="avvio">
             <input type="hidden" name="codice" value={m.codice!} />
             <input type="hidden" name="modalita" value="orale" />
@@ -263,6 +290,7 @@ const esito =
             <button class="btn btn--primary" type="submit">Inizia l'orale</button>
             <p class="muted piccolo num">Domande pronte: {banca.nuoveAperte} mai uscite su {banca.aperte}. Quando scarseggiano, l'agente ne prepara altre da solo.</p>
           </form>
+          </>
           ) : (
           <form method="post" action="/api/simulazioni" class="avvio">
             <input type="hidden" name="codice" value={m.codice!} />
@@ -279,6 +307,8 @@ const esito =
             <p class="muted piccolo num">Domande pronte: {banca.nuoveMultiple + banca.nuoveAperte} mai uscite su {banca.totale}. Quando scarseggiano, l'agente ne prepara altre da solo.</p>
           </form>
           )
+        ) : !kit ? (
+          <p class="muted">Prima serve il kit d'esame: dalle sue rubriche nascono le domande.</p>
         ) : domandeInLavorazione ? (
           <p><Badge stato="in-coda" label={lavoroDomande!.stato === 'in_corso' ? 'Domande in preparazione' : 'Domande in coda'} /></p>
         ) : (
@@ -299,7 +329,7 @@ const esito =
             </thead>
             <tbody>
               {simulazioni.map((s) => {
-                const tipo = s.modalita === 'orale' ? 'Orale' : s.capitolo || s.argomento ? 'Mirata' : FORMATI[s.formato as keyof typeof FORMATI]?.etichetta ?? s.formato;
+                const tipo = s.allenamento === 'autonomo' ? (dirittoPubblico ? 'Orale con autocorrezione' : 'Prova completa') : s.allenamento ? ALLENAMENTI[s.allenamento] : s.modalita === 'orale' ? 'Orale' : s.capitolo || s.argomento ? 'Mirata' : FORMATI[s.formato as keyof typeof FORMATI]?.etichetta ?? s.formato;
                 const bersaglio = s.capitolo ? m.appunti?.capitoli.find((c) => c.file === s.capitolo)?.titolo ?? s.capitolo : s.argomento ? argomenti.find((a) => a.id === s.argomento)?.titolo ?? s.argomento : null;
                 return (
                   <tr class:list={{ 'storico--aperta': s.stato === 'in_corso' }}>
@@ -309,7 +339,7 @@ const esito =
                       {bersaglio && <span class="muted">{bersaglio}</span>}
                     </td>
                     <td class="num storico__esito">
-                      {s.stato === 'corretta' ? `${s.voto}/30` : s.stato === 'in_correzione' ? 'In correzione' : <a href={`/simulazioni/${s.id}`}>Riprendi</a>}
+                      {s.stato === 'corretta' ? (s.voto === null ? 'Autocorrezione' : `${s.voto}/30`) : s.stato === 'in_correzione' ? 'In correzione' : <a href={`/simulazioni/${s.id}`}>Riprendi</a>}
                     </td>
                     <td class="storico__azione">
                       <form method="post" action={`/api/simulazioni/${s.id}/elimina`} data-conferma={`Eliminare la simulazione del ${giorno(s.creata)}?`} data-conferma-dettaglio="Spariscono anche le risposte, la correzione e le carte di ripasso nate dai suoi errori. Le domande tornano disponibili nella banca." data-conferma-azione="Elimina simulazione">
@@ -389,6 +419,8 @@ const esito =
             <div class="numeri">
               {oraleEsame ? (
                 <label class="campo"><span>Domande per orale</span><input type="number" name="domande_orale" min="1" max="8" value={profilo.domandeOrale} /></label>
+              ) : sociologia ? (
+                <p class="muted piccolo">La prova completa segue il formato d'esame indicato nella sezione Simulazione.</p>
               ) : (
                 <>
                   <label class="campo"><span>Multiple (completo)</span><input type="number" name="multiple_scritto" min="0" max="30" value={profilo.multipleScritto} /></label>

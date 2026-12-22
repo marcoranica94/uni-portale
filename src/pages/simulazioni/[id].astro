@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import Badge from '../../components/Badge.astro';
 import { getMaterie } from '../../lib/percorso';
-import { getSimulazione, FORMATI, ORALE } from '../../lib/simulazioni';
+import { getSimulazione, FORMATI, ORALE, ALLENAMENTI, DIRITTO_PUBBLICO } from '../../lib/simulazioni';
 import OraleInCorso from '../../components/OraleInCorso.astro';
 import MetricheParlato from '../../components/MetricheParlato.astro';
 import type { EsposizioneModello } from '../../shared/schemi';
@@ -16,12 +16,19 @@ if (!dati) return new Response('Simulazione non trovata', { status: 404 });
 const { sim, risposte } = dati;
 const m = (await getMaterie()).find((x) => x.codice === sim.codice);
 const orale = sim.modalita === 'orale';
-const formato = orale ? { etichetta: ORALE.etichetta } : FORMATI[sim.formato];
+const oraleAutonomo = sim.codice === DIRITTO_PUBBLICO && sim.allenamento === 'autonomo';
+const autocorrezione = sim.allenamento === 'beck' || sim.allenamento === 'autonomo';
+const etichetta = oraleAutonomo ? 'Allenamento orale'
+  : sim.allenamento === 'autonomo' ? 'Prova completa'
+  : sim.allenamento ? ALLENAMENTI[sim.allenamento]
+  : orale ? ORALE.etichetta : FORMATI[sim.formato].etichetta;
 const esposizione = sim.esposizione ? (JSON.parse(sim.esposizione) as EsposizioneModello) : null;
 const scadenza = Date.parse(sim.creata) + sim.minuti * 60_000;
 const agente = sim.stato === 'in_correzione' ? await statoAgenti() : null;
 const appunti = m?.appunti ? `/appunti/${m.appunti.slug}` : null;
-const titoloPagina = (file: string) => m?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file;
+const titoloPagina = (file: string) => file === 'manuale-schemi/sociologia-schemi-manuale.pdf'
+  ? 'Schemi del manuale (PDF)'
+  : m?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file;
 const lettera = (i: number) => String.fromCharCode(65 + i);
 const n = (x: number | null) => (x === null ? '–' : x.toLocaleString('it-IT', { maximumFractionDigits: 1 }));
 const sufficiente = (sim.voto ?? 0) >= 18;
@@ -30,9 +37,9 @@ const sufficiente = (sim.voto ?? 0) >= 18;
 <Base title={`Simulazione · ${m?.breve ?? sim.codice}`}>
   <header class="intro" style={`--c: var(--materia-${m?.colore ?? 1})`}>
     <p class="etichetta"><span class="punto"></span><a href={m ? `/materie/${m.slug}` : '/'}>{m?.nome ?? sim.codice}</a></p>
-    <h1>{sim.stato === 'in_corso' ? (orale ? 'Interrogazione orale' : 'Simulazione scritta') : orale ? "Risultato dell'orale" : 'Risultato della simulazione'}</h1>
+    <h1>{sim.stato === 'in_corso' ? (orale ? 'Interrogazione orale' : etichetta) : orale ? "Risultato dell'orale" : 'Risultato della simulazione'}</h1>
     {sim.capitolo && <p class="solo-capitolo">Solo il capitolo <a href={`${appunti}/${sim.capitolo}`}>{titoloPagina(sim.capitolo)}</a></p>}
-    <p class="muted">{formato.etichetta}{orale && sim.dal_vivo ? ' dal vivo' : ''} · {risposte.length} domande{orale ? ' · rispondi a voce, una domanda per volta' : ` · ${sim.minuti} minuti`}</p>
+    <p class="muted">{orale && sim.dal_vivo ? 'Dal vivo · ' : ''}{risposte.length} domande{orale ? ' · rispondi a voce, una domanda per volta' : ` · ${sim.minuti} minuti`}</p>
   </header>
 
   {sim.stato === 'in_corso' && orale ? (
@@ -60,9 +67,9 @@ const sufficiente = (sim.voto ?? 0) >= 18;
             </div>
           ) : (
             <div class="aperta">
-              <textarea name={`r-${r.ordine}`} rows="9" placeholder="Scrivi la risposta come all'esame: definizioni, autori, nessi, esempi." aria-label={`Risposta alla domanda ${r.ordine}`}></textarea>
+              <textarea name={`r-${r.ordine}`} rows="9" placeholder={oraleAutonomo ? 'Rispondi a voce. Se vuoi, annota qui i punti della tua risposta.' : "Scrivi la risposta come all'esame."} aria-label={`Risposta alla domanda ${r.ordine}`}></textarea>
               <div class="aperta__strumenti">
-                <button type="button" class="btn detta" hidden>Detta</button>
+                {!oraleAutonomo && <button type="button" class="btn detta" hidden>Detta</button>}
                 <span class="muted conta num" aria-live="off"></span>
               </div>
             </div>
@@ -79,14 +86,23 @@ const sufficiente = (sim.voto ?? 0) >= 18;
 
       <div class="consegna pannello" id="consegna">
         <p><strong>Pronto a consegnare?</strong> <span class="muted" id="riepilogo-risposte"></span></p>
-        <p class="muted">Le domande a scelta multipla si correggono subito; le aperte le corregge l'agente locale con la rubrica del kit d'esame.</p>
+        <p class="muted">{oraleAutonomo ? 'Apri le risposte modello quando hai finito di rispondere a voce.'
+          : autocorrezione ? 'Alla consegna trovi il punteggio delle crocette e le risposte modello per le aperte.'
+            : sim.allenamento === 'manuale' ? 'Alla consegna trovi il punteggio e le spiegazioni.'
+              : "Le crocette si correggono subito. Puoi usare le risposte modello mentre aspetti la valutazione dell'agente."}</p>
         <button class="btn btn--primary" type="submit">Consegna</button>
       </div>
     </form>
   ) : (
     <>
       <section class="esito pannello" aria-label="Esito">
-        {sim.stato === 'in_correzione' ? (
+        {autocorrezione ? (
+          <>
+            <p class="esito__voto esito__voto--attesa">Autocorrezione</p>
+            {!!sim.massimo && <p>Crocette <strong class="num">{n(sim.punti)} su {n(sim.massimo)}</strong></p>}
+            <p>Confronta le tue risposte aperte con i modelli e i punti chiave qui sotto.</p>
+          </>
+        ) : sim.stato === 'in_correzione' ? (
           <>
             <p class="esito__voto esito__voto--attesa">In correzione</p>
             <p>{orale ? "Le risposte sono trascritte: l'agente locale sta valutando contenuto ed esposizione." : <>Scelta multipla: <strong class="num">{n(sim.punti)} su {risposte.filter((r) => r.domanda.tipo === 'multipla').length}</strong>. Le risposte aperte le sta correggendo l'agente locale.</>}</p>
@@ -128,7 +144,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
                     {r.punti >= r.massimo ? '✓' : r.punti > 0 ? '◐' : '✕'} {n(r.punti)}/{n(r.massimo)}
                   </span>
                 ) : (
-                  <Badge stato="in-coda" label="In correzione" />
+                  <Badge stato={autocorrezione ? 'da-seguire' : 'in-coda'} label={autocorrezione ? 'Da rivedere' : 'In correzione'} />
                 )}
               </div>
               <p class="risultato__domanda">{r.domanda.testo}</p>
@@ -147,7 +163,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
                 </ul>
               ) : (
                 <>
-                  <blockquote class="tua">{r.risposta ?? <span class="muted">Nessuna risposta.</span>}</blockquote>
+                  <blockquote class="tua">{r.risposta ?? <span class="muted">{oraleAutonomo ? 'Nessun appunto.' : 'Nessuna risposta.'}</span>}</blockquote>
                   {r.metriche && <MetricheParlato metriche={r.metriche} />}
                   {r.approfondimento && (
                     <div class="extra">
@@ -177,6 +193,9 @@ const sufficiente = (sim.voto ?? 0) >= 18;
                 <details class="approfondisci">
                   <summary>{r.domanda.tipo === 'multipla' ? 'Spiegazione' : 'Risposta modello'}</summary>
                   <p>{r.domanda.tipo === 'multipla' ? r.domanda.spiegazione : r.domanda.rispostaModello}</p>
+                  {r.domanda.tipo === 'aperta' && r.domanda.puntiChiave.length > 0 && (
+                    <ul>{r.domanda.puntiChiave.map((punto) => <li>{punto}</li>)}</ul>
+                  )}
                 </details>
               )}
               {appunti && r.domanda.file && (

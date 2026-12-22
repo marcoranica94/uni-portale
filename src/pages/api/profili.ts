@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { controllaOrigine } from '../../lib/origine';
 import { getMaterie } from '../../lib/percorso';
-import { salvaProfilo } from '../../lib/simulazioni';
+import { salvaProfilo, SOCIOLOGIA, PROVA_SOCIOLOGIA } from '../../lib/simulazioni';
 
 export const prerender = false;
 
@@ -21,8 +21,8 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
   await salvaProfilo(codice, {
     istruzioni: String(dati.get('istruzioni') ?? '').trim(),
     domandeOrale: intero(dati.get('domande_orale'), 1, 8, 3),
-    multipleScritto: intero(dati.get('multiple_scritto'), 0, 30, 10),
-    aperteScritto: intero(dati.get('aperte_scritto'), 0, 8, 3),
+    multipleScritto: codice === SOCIOLOGIA ? PROVA_SOCIOLOGIA.multiple : intero(dati.get('multiple_scritto'), 0, 30, 10),
+    aperteScritto: codice === SOCIOLOGIA ? PROVA_SOCIOLOGIA.beck + 1 : intero(dati.get('aperte_scritto'), 0, 8, 3),
     domandaApertura: String(dati.get('domanda_apertura') ?? ''),
   });
   return new Response(null, { status: 303, headers: { Location: `/materie/${materia.slug}?esito=profilo-salvato#istruzioni` } });

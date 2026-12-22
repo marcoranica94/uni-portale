@@ -64,6 +64,16 @@ for (const [codice, materia] of Object.entries(config)) {
     }
   }
 
+  for (const allegato of materia.allegatiPdf ?? []) {
+    const relativo = path.relative(origine, path.resolve(origine, allegato));
+    if (relativo.startsWith('..') || path.extname(relativo) !== '.pdf') {
+      throw new Error(`Allegato PDF non consentito: ${allegato}`);
+    }
+    const arrivo = path.join(cartella, relativo);
+    await mkdir(path.dirname(arrivo), { recursive: true });
+    await copyFile(path.join(origine, relativo), arrivo);
+  }
+
   // Copie HTML con il lettore (barra, capitoli, vista continua). Gli originali non si toccano.
   const nomeMateria = materia.breve ?? materia.slug;
   for (const [i, { nome, html }] of pagine.entries()) {
