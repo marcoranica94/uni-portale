@@ -22,7 +22,7 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
     istruzioni: String(dati.get('istruzioni') ?? '').trim(),
     domandeOrale: intero(dati.get('domande_orale'), 1, 8, 3),
     multipleScritto: codice === SOCIOLOGIA ? PROVA_SOCIOLOGIA.multiple : intero(dati.get('multiple_scritto'), 0, 30, 10),
-    aperteScritto: codice === SOCIOLOGIA ? PROVA_SOCIOLOGIA.beck + 1 : intero(dati.get('aperte_scritto'), 0, 8, 3),
+    aperteScritto: codice === SOCIOLOGIA ? PROVA_SOCIOLOGIA.beck : intero(dati.get('aperte_scritto'), 0, 8, 3),
     domandaApertura: String(dati.get('domanda_apertura') ?? ''),
   });
   return new Response(null, { status: 303, headers: { Location: `/materie/${materia.slug}?esito=profilo-salvato#istruzioni` } });

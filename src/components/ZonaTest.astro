@@ -1,0 +1,145 @@
+---
+/** Zona test di Sociologia: un test casuale con un tocco, le sue due parti e le prove già fatte. */
+import StoricoProve from './StoricoProve.astro';
+import { PROVA_SOCIOLOGIA, type contaTest, type storico } from '../lib/simulazioni';
+
+interface Props {
+  codice: string;
+  conteggio: Awaited<ReturnType<typeof contaTest>>;
+  prove: Awaited<ReturnType<typeof storico>>;
+  capitoli: { file: string; titolo: string }[];
+  argomenti: { id: string; titolo: string }[];
+  /** Esito dell'ultima azione (prova eliminata, domande che mancano). */
+  messaggio?: string;
+}
+const { codice, conteggio, prove, capitoli, argomenti, messaggio } = Astro.props;
+const testNuovi = Math.floor(conteggio.nuove / PROVA_SOCIOLOGIA.multiple);
+---
+
+<section class="zona" id="simula" aria-labelledby="simula-titolo">
+  <div class="avvio">
+    <h2 id="simula-titolo">Test d'esame</h2>
+    <p class="formato">{PROVA_SOCIOLOGIA.multiple} crocette sul manuale e {PROVA_SOCIOLOGIA.beck} domande aperte su Beck, pescate a caso da tutti i capitoli. Hai {PROVA_SOCIOLOGIA.minuti} minuti.</p>
+    {messaggio && <p class="messaggio" role="status">{messaggio}</p>}
+    <form method="post" action="/api/simulazioni" class="test">
+      <input type="hidden" name="codice" value={codice} />
+      <input type="hidden" name="formato" value="completo" />
+      <button class="btn btn--primary btn--largo inizia" type="submit" data-tasto="s">Inizia un test <span class="tasto" aria-hidden="true">S</span></button>
+      <label class="correzione">
+        <input type="checkbox" name="allenamento" value="autonomo" checked />
+        <span>Correggo io le due aperte <small>Alla consegna vedi le risposte modello. Senza la spunta le valuta l'agente sul PC e ricevi un voto in trentesimi.</small></span>
+      </label>
+    </form>
+    <p class="banca num">
+      {testNuovi > 0
+        ? `Crocette mai uscite: ${conteggio.nuove} su ${conteggio.crocette}. ${testNuovi === 1 ? 'Bastano per un altro test' : `Bastano per ${testNuovi} test`} senza ripetizioni.`
+        : `Hai già visto quasi tutte le ${conteggio.crocette} crocette: ora tornano quelle uscite meno volte.`}
+    </p>
+    <form method="post" action="/api/simulazioni" class="parti">
+      <input type="hidden" name="codice" value={codice} />
+      <button class="btn" type="submit" name="allenamento" value="manuale">Solo {PROVA_SOCIOLOGIA.multiple} crocette</button>
+      <button class="btn" type="submit" name="allenamento" value="beck">Solo Beck</button>
+    </form>
+  </div>
+  <div class="fatte">
+    <h3>Le tue prove</h3>
+    {prove.length > 0
+      ? <StoricoProve codice={codice} prove={prove} capitoli={capitoli} argomenti={argomenti} />
+      : <p class="muted">Qui trovi le prove fatte, con il punteggio e la correzione.</p>}
+  </div>
+</section>
+
+<style>
+  .zona {
+    display: grid;
+    gap: var(--space-6);
+    padding: var(--space-5);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-muted);
+  }
+  .avvio {
+    display: grid;
+    gap: var(--space-4);
+    align-content: start;
+    min-width: 0;
+  }
+  h2 {
+    font-size: var(--text-xl);
+    font-weight: var(--weight-medium);
+  }
+  h3 {
+    margin-bottom: var(--space-3);
+    font-size: var(--text-base);
+    font-weight: var(--weight-medium);
+  }
+  form {
+    margin: 0;
+  }
+  .formato {
+    max-width: 52ch;
+    font-size: var(--text-lg);
+    line-height: 1.4;
+  }
+  .messaggio {
+    font-weight: var(--weight-medium);
+    color: var(--color-accent);
+  }
+  .test {
+    display: grid;
+    gap: var(--space-3);
+    justify-items: start;
+  }
+  .inizia {
+    min-width: min(100%, 16rem);
+  }
+  .correzione {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    max-width: 56ch;
+    min-height: var(--tap-min);
+    padding-block: var(--space-2);
+    cursor: pointer;
+  }
+  .correzione input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 2px 0 0;
+    accent-color: var(--color-accent);
+  }
+  .correzione small {
+    display: block;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    color: var(--color-ink-muted);
+  }
+  .banca {
+    font-size: var(--text-sm);
+    color: var(--color-ink-muted);
+  }
+  .parti {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .fatte {
+    min-width: 0;
+  }
+  @media (max-width: 640px) {
+    .inizia {
+      width: 100%;
+    }
+    .parti .btn {
+      flex: 1 1 auto;
+      padding-inline: var(--space-3);
+    }
+  }
+  @media (min-width: 900px) {
+    .zona {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+      gap: 48px;
+      padding: 28px;
+    }
+  }
+</style>

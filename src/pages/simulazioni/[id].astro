@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import Badge from '../../components/Badge.astro';
 import { getMaterie } from '../../lib/percorso';
-import { getSimulazione, FORMATI, ORALE, ALLENAMENTI, DIRITTO_PUBBLICO } from '../../lib/simulazioni';
+import { getSimulazione, nomeProva, DIRITTO_PUBBLICO, SOCIOLOGIA } from '../../lib/simulazioni';
 import OraleInCorso from '../../components/OraleInCorso.astro';
 import MetricheParlato from '../../components/MetricheParlato.astro';
 import type { EsposizioneModello } from '../../shared/schemi';
@@ -18,10 +18,8 @@ const m = (await getMaterie()).find((x) => x.codice === sim.codice);
 const orale = sim.modalita === 'orale';
 const oraleAutonomo = sim.codice === DIRITTO_PUBBLICO && sim.allenamento === 'autonomo';
 const autocorrezione = sim.allenamento === 'beck' || sim.allenamento === 'autonomo';
-const etichetta = oraleAutonomo ? 'Allenamento orale'
-  : sim.allenamento === 'autonomo' ? 'Prova completa'
-  : sim.allenamento ? ALLENAMENTI[sim.allenamento]
-  : orale ? ORALE.etichetta : FORMATI[sim.formato].etichetta;
+const etichetta = oraleAutonomo ? 'Allenamento orale' : nomeProva(sim);
+const sociologia = sim.codice === SOCIOLOGIA;
 const esposizione = sim.esposizione ? (JSON.parse(sim.esposizione) as EsposizioneModello) : null;
 const scadenza = Date.parse(sim.creata) + sim.minuti * 60_000;
 const agente = sim.stato === 'in_correzione' ? await statoAgenti() : null;
@@ -37,7 +35,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
 <Base title={`Simulazione · ${m?.breve ?? sim.codice}`}>
   <header class="intro" style={`--c: var(--materia-${m?.colore ?? 1})`}>
     <p class="etichetta"><span class="punto"></span><a href={m ? `/materie/${m.slug}` : '/'}>{m?.nome ?? sim.codice}</a></p>
-    <h1>{sim.stato === 'in_corso' ? (orale ? 'Interrogazione orale' : etichetta) : orale ? "Risultato dell'orale" : 'Risultato della simulazione'}</h1>
+    <h1>{sim.stato === 'in_corso' ? (orale ? 'Interrogazione orale' : etichetta) : orale ? "Risultato dell'orale" : sociologia ? 'Risultato del test' : 'Risultato della simulazione'}</h1>
     {sim.capitolo && <p class="solo-capitolo">Solo il capitolo <a href={`${appunti}/${sim.capitolo}`}>{titoloPagina(sim.capitolo)}</a></p>}
     <p class="muted">{orale && sim.dal_vivo ? 'Dal vivo · ' : ''}{risposte.length} domande{orale ? ' · rispondi a voce, una domanda per volta' : ` · ${sim.minuti} minuti`}</p>
   </header>
@@ -98,8 +96,9 @@ const sufficiente = (sim.voto ?? 0) >= 18;
       <section class="esito pannello" aria-label="Esito">
         {autocorrezione ? (
           <>
-            <p class="esito__voto esito__voto--attesa">Autocorrezione</p>
-            {!!sim.massimo && <p>Crocette <strong class="num">{n(sim.punti)} su {n(sim.massimo)}</strong></p>}
+            {sim.massimo
+              ? <p class="esito__voto num">{n(sim.punti)}<small> su {n(sim.massimo)} crocette giuste</small></p>
+              : <p class="esito__voto esito__voto--attesa">Autocorrezione</p>}
             <p>Confronta le tue risposte aperte con i modelli e i punti chiave qui sotto.</p>
           </>
         ) : sim.stato === 'in_correzione' ? (
@@ -207,7 +206,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
       </ol>
 
       <div class="fine">
-        {m && <a class="btn btn--primary" href={`/materie/${m.slug}#simula`}>Nuova simulazione</a>}
+        {m && <a class="btn btn--primary" href={`/materie/${m.slug}#simula`}>{sociologia ? 'Fai un altro test' : 'Nuova simulazione'}</a>}
         <form method="post" action={`/api/simulazioni/${sim.id}/elimina`} data-conferma="Eliminare questa simulazione?" data-conferma-dettaglio="Spariscono anche le risposte, la correzione e le carte di ripasso nate dai suoi errori. Le domande tornano disponibili nella banca." data-conferma-azione="Elimina simulazione">
           <button type="submit" class="link">Elimina dallo storico</button>
         </form>

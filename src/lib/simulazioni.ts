@@ -4,6 +4,7 @@ import type { DomandaCompleta, RichiestaApprofondimento, RichiestaCorrezione, Ri
 import { accoda, getKit, ultimoLavoro } from './coda';
 import { votoDa, padronanzaCapitoli, padronanzaArgomenti, capitoliDi, leggiGiorniStudio, pianoARitroso, MAI_PROVATO, type Padronanza, type EsitoRisposta } from './calcoli';
 import { getMaterie } from './percorso';
+import { sqlPesca } from './pesca';
 import { carteDaSimulazione, eliminaCarteDi, giorniConRipasso } from './ripasso';
 export { domandaValida, votoDa } from './calcoli';
 
@@ -17,9 +18,20 @@ export type Modalita = 'scritto' | 'orale';
 
 export const SOCIOLOGIA = 'SP-70011';
 export const DIRITTO_PUBBLICO = 'SP-70001';
+/** Test d'esame di Sociologia: crocette a caso su tutto il manuale e aperte su Beck. */
 export const PROVA_SOCIOLOGIA = { multiple: 15, beck: 2, minuti: FORMATI.completo.minuti };
-export const ALLENAMENTI = { manuale: 'Quiz sul manuale', beck: 'Allenamento su Beck', autonomo: 'Autocorrezione' } as const;
+export const ALLENAMENTI = { manuale: 'Solo crocette', beck: 'Solo Beck', autonomo: 'Autocorrezione' } as const;
 export type Allenamento = keyof typeof ALLENAMENTI;
+
+/** Nome di una prova, uguale nella scheda della materia e nella pagina della prova. */
+export function nomeProva(s: Pick<Simulazione, 'codice' | 'formato' | 'modalita' | 'capitolo' | 'argomento' | 'allenamento'>): string {
+  if (s.codice === DIRITTO_PUBBLICO && s.allenamento === 'autonomo') return 'Orale con autocorrezione';
+  if (s.allenamento && s.allenamento !== 'autonomo') return ALLENAMENTI[s.allenamento];
+  if (s.modalita === 'orale') return ORALE.etichetta;
+  if (s.capitolo || s.argomento) return 'Mirata';
+  if (s.codice === SOCIOLOGIA && s.formato === 'completo') return "Test d'esame";
+  return FORMATI[s.formato]?.etichetta ?? s.formato;
+}
 
 /** Orale: tre domande aperte, come un'interrogazione; ogni risposta registrata e trascritta. */
 export const ORALE = { etichetta: 'Orale', aperte: 3, minuti: 20 } as const;
@@ -169,6 +181,17 @@ export async function contaBanca(codice: string) {
   };
 }
 
+/** Domande per i test di Sociologia: quante sono e quante non sono mai uscite. */
+export async function contaTest() {
+  const r = await env.DB.prepare(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(usata = 0), 0) AS nuove FROM domande
+     WHERE codice = ? AND lotto = 'manuale-esame' AND tipo = 'multipla' AND archiviata = 0`,
+  )
+    .bind(SOCIOLOGIA)
+    .first<{ n: number; nuove: number }>();
+  return { crocette: r?.n ?? 0, nuove: r?.nuove ?? 0 };
+}
+
 /** Rifornimento: pochi nuclei, scelti dall'agente tra i meno coperti (presenti = domande già in banca per nucleo). */
 export async function richiestaRifornimento(codice: string): Promise<RichiestaDomande> {
   const { results } = await env.DB.prepare("SELECT nucleo, COUNT(*) AS n FROM domande WHERE codice = ? AND archiviata = 0 AND nucleo != 'APERTURA' GROUP BY nucleo")
@@ -305,13 +328,8 @@ export async function creaSimulazione(
   const filt = bersaglio ? filtro(bersaglio) : null;
   const pesca = async (tipo: Domanda['tipo'], n: number, lotto?: string): Promise<string[]> => {
     if (n <= 0) return [];
-    const condizioni = `codice = ? AND tipo = ? AND archiviata = 0 AND nucleo != 'APERTURA'${filt ? ` AND ${filt.sql}` : ''}${lotto ? ' AND lotto = ?' : ''}`;
-    const sql = lotto
-      ? `SELECT id FROM (
-           SELECT id, usata, ROW_NUMBER() OVER (PARTITION BY ${lotto === 'manuale-esame' ? 'nucleo' : 'file'} ORDER BY usata, RANDOM()) AS giro
-           FROM domande WHERE ${condizioni}
-         ) ORDER BY usata, giro, RANDOM() LIMIT ?`
-      : `SELECT id FROM domande WHERE ${condizioni} ORDER BY usata, RANDOM() LIMIT ?`;
+    // Il manuale si pesca a caso tutto insieme; gli altri lotti alternano i capitoli.
+    const sql = sqlPesca({ filtro: filt?.sql, lotto: !!lotto, alternaCapitoli: !!lotto && lotto !== 'manuale-esame' });
     const { results } = await env.DB.prepare(sql)
       .bind(codice, tipo, ...(filt ? [filt.valore] : []), ...(lotto ? [lotto] : []), n)
       .all<{ id: string }>();
@@ -330,12 +348,6 @@ export async function creaSimulazione(
   if (apertura) aperte = [apertura, ...collegamenti, ...aperte];
   if (bersaglio && modalita === 'scritto' && aperte.length < f.aperte) multiple = await pesca('multipla', f.multiple + f.aperte - aperte.length);
   if ((provaSociologia || allenamento) && (multiple.length !== f.multiple || aperte.length !== f.aperte)) return null;
-  if (provaSociologia) {
-    const libera = await env.DB.prepare('SELECT id FROM domande WHERE id = ? AND archiviata = 0')
-      .bind('sociologia-tema-libero').first<{ id: string }>();
-    if (!libera) return null;
-    aperte.push(libera.id);
-  }
   const scelte = [...multiple.map((id) => ({ id, tipo: 'multipla' as const })), ...aperte.map((id) => ({ id, tipo: 'aperta' as const }))];
   if (!scelte.length) return null;
   if (bersaglio && scelte.length < (modalita === 'orale' ? CAPITOLO.minimoOrale : CAPITOLO.minimo)) return null;
@@ -588,9 +600,9 @@ export async function getSimulazione(id: string): Promise<{ sim: Simulazione; ri
 }
 
 export async function storico(codice: string, limite = 5) {
-  const { results } = await env.DB.prepare('SELECT id, formato, modalita, stato, creata, voto, punti, massimo, capitolo, argomento, allenamento FROM simulazioni WHERE codice = ? ORDER BY creata DESC LIMIT ?')
+  const { results } = await env.DB.prepare('SELECT id, codice, formato, modalita, stato, creata, voto, punti, massimo, capitolo, argomento, allenamento FROM simulazioni WHERE codice = ? ORDER BY creata DESC LIMIT ?')
     .bind(codice, limite)
-    .all<Pick<Simulazione, 'id' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento' | 'allenamento'>>();
+    .all<Pick<Simulazione, 'id' | 'codice' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento' | 'allenamento'>>();
   return results;
 }
 
