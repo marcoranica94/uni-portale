@@ -1,5 +1,5 @@
 {
-  "$commento": "Configurazione del portale per materia, indicizzata per codice UniBg. 'appunti' è il percorso dalla radice del repository; 'pdf' il file completo dentro quella cartella. Le materie non elencate ricevono slug e colore automatici.",
+  "$commento": "Configurazione del portale per materia, indicizzata per codice UniBg. 'appunti' è il percorso dalla radice del repository; 'pdf' il file completo dentro quella cartella. 'raccolte' elenca, nell'ordine in cui si vedono, gli appunti divisi per libro: con 'cartella' è una sottocartella pubblicata capitolo per capitolo, senza è la cartella principale (i capitoli del kit d'esame). Le materie non elencate ricevono slug e colore automatici.",
   "SP-70001": {
     "slug": "diritto-pubblico",
     "breve": "Diritto pubblico",
@@ -13,7 +13,38 @@
     "colore": 2,
     "appunti": "sociologia/da-studiare",
     "pdf": "sociologia-appunti-completi.pdf",
-    "allegatiPdf": ["manuale-schemi/sociologia-schemi-manuale.pdf"]
+    "raccolte": [
+      {
+        "id": "manuale",
+        "titolo": "Manuale",
+        "nota": "I tuoi schemi del manuale. Da qui escono le 15 crocette.",
+        "cartella": "manuale-schemi",
+        "pdf": "sociologia-schemi-manuale.pdf",
+        "titoli": { "ripasso-trasversale": "I sociologi: chi ha detto cosa" }
+      },
+      {
+        "id": "beck-semplice",
+        "titolo": "Beck in italiano semplice",
+        "breve": "Beck semplice",
+        "nota": "La società del rischio riscritta in parole chiare, capitoli 1-6.",
+        "cartella": "beck-semplice",
+        "pdf": "beck-in-italiano-semplice.pdf",
+        "titoli": { "il-libro-in-italiano-semplice": "Introduzione: il libro in breve" }
+      },
+      {
+        "id": "beck-schemi",
+        "titolo": "Beck, i tuoi schemi",
+        "breve": "Beck schemi",
+        "nota": "I capitoli 1-6 in breve, dai tuoi appunti a mano.",
+        "cartella": "beck-schemi",
+        "pdf": "sociologia-schemi-beck.pdf"
+      },
+      {
+        "id": "beck-completo",
+        "titolo": "Beck, schemi di tutto il libro",
+        "nota": "Anche la parte III e la postfazione. Qui alleni un argomento alla volta."
+      }
+    ]
   },
   "SP-70056": { "slug": "storia-dottrine", "breve": "Storia delle dottrine", "colore": 3 },
   "SP-70005": { "slug": "inglese", "breve": "Inglese", "colore": 4 },

@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Badge from '../../components/Badge.astro';
-import { getMaterie } from '../../lib/percorso';
+import { getMaterie, titoloDocumento } from '../../lib/percorso';
 import { getSimulazione, nomeProva, DIRITTO_PUBBLICO, SOCIOLOGIA } from '../../lib/simulazioni';
 import OraleInCorso from '../../components/OraleInCorso.astro';
 import MetricheParlato from '../../components/MetricheParlato.astro';
@@ -24,9 +24,7 @@ const esposizione = sim.esposizione ? (JSON.parse(sim.esposizione) as Esposizion
 const scadenza = Date.parse(sim.creata) + sim.minuti * 60_000;
 const agente = sim.stato === 'in_correzione' ? await statoAgenti() : null;
 const appunti = m?.appunti ? `/appunti/${m.appunti.slug}` : null;
-const titoloPagina = (file: string) => file === 'manuale-schemi/sociologia-schemi-manuale.pdf'
-  ? 'Schemi del manuale (PDF)'
-  : m?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file;
+const titoloPagina = (file: string) => titoloDocumento(m, file);
 const lettera = (i: number) => String.fromCharCode(65 + i);
 const n = (x: number | null) => (x === null ? '–' : x.toLocaleString('it-IT', { maximumFractionDigits: 1 }));
 const sufficiente = (sim.voto ?? 0) >= 18;

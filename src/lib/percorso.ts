@@ -7,7 +7,26 @@ export { nomeLeggibile, testoLeggibile, slugDa, statoDidattico } from './calcoli
 type Voce = CollectionEntry<'insegnamenti'>['data'];
 type Colore = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 type ConfigMateria = { slug: string; breve?: string; colore?: Colore; appunti?: string; pdf?: string };
-type Appunti = { slug: string; capitoli: { file: string; titolo: string }[]; pdf: { file: string; bytes: number } | null; impronta: string };
+type Pdf = { file: string; bytes: number };
+
+/** Appunti di uno stesso libro, divisi per capitolo. Con capitoli = null sono i capitoli principali della materia (quelli del kit). */
+export interface Raccolta {
+  id: string;
+  titolo: string;
+  nota: string | null;
+  pdf: Pdf | null;
+  capitoli:
+    | {
+        file: string;
+        /** "Capitolo 3", "Parte II"; null per indice e ripasso. */
+        etichetta: string | null;
+        titolo: string;
+        pagine: { da: number; a: number } | null;
+        sezioni: { id: string; titolo: string }[];
+      }[]
+    | null;
+}
+type Appunti = { slug: string; capitoli: { file: string; titolo: string }[]; pdf: Pdf | null; raccolte: Raccolta[]; impronta: string };
 
 export type Periodo = 'I semestre' | 'II semestre' | 'Annuale' | 'Da definire';
 export type TipoEsame = 'Scritto' | 'Orale' | 'Relazione e discussione' | 'Da definire';
@@ -86,6 +105,17 @@ export async function getMaterie(): Promise<Materia[]> {
     };
   });
   return cache;
+}
+
+/** Titolo di un documento degli appunti citato da una domanda: un capitolo o il PDF di una raccolta. */
+export function titoloDocumento(materia: Materia | null | undefined, file: string): string {
+  const pdf = materia?.appunti?.raccolte.find((r) => r.pdf?.file === file);
+  return pdf ? `${pdf.titolo} (PDF)` : (materia?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file);
+}
+
+/** Quanti documenti di appunti ha la materia, raccolte comprese. */
+export function contaDocumenti(appunti: Appunti): number {
+  return appunti.capitoli.length + appunti.raccolte.reduce((n, r) => n + (r.capitoli?.length ?? 0), 0);
 }
 
 export const ORDINE_PERIODI: Periodo[] = ['I semestre', 'II semestre', 'Annuale', 'Da definire'];

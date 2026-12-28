@@ -90,17 +90,18 @@
       barra.insertBefore(tempo, capitoli);
     }
 
-    // Indice dei paragrafi: un titolo per pagina (h1), con salto diretto.
-    var titoli = document.querySelectorAll('.page h1');
+    // Indice dei paragrafi, con salto diretto: le sezioni calcolate alla pubblicazione o un titolo per pagina (h1).
+    var titoli = d.sezioni || Array.prototype.map.call(document.querySelectorAll('.page h1'), function (h, n) {
+      if (!h.id) h.id = 'sezione-' + (n + 1);
+      return { id: h.id, titolo: h.textContent.replace(/\s+/g, ' ').trim() };
+    });
     if (titoli.length > 1) {
       var apri = crea('button', { type: 'button', class: 'lettore-indice-apri', 'aria-expanded': 'false', 'aria-controls': 'lettore-indice' }, 'Indice');
       var pannello = crea('nav', { id: 'lettore-indice', class: 'lettore-indice', 'aria-label': 'Indice del capitolo', hidden: '' });
       var lista = crea('ol');
       for (var k = 0; k < titoli.length; k++) {
-        var h = titoli[k];
-        if (!h.id) h.id = 'sezione-' + (k + 1);
         var voce = crea('li');
-        voce.appendChild(crea('a', { href: '#' + h.id }, h.textContent.replace(/\s+/g, ' ').trim()));
+        voce.appendChild(crea('a', { href: '#' + titoli[k].id }, titoli[k].titolo));
         lista.appendChild(voce);
       }
       pannello.appendChild(lista);

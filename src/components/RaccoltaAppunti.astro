@@ -1,0 +1,91 @@
+---
+/**
+ * Una raccolta di appunti (es. Manuale): si apre sui suoi capitoli, ogni capitolo sulle sue sezioni.
+ * Il contenuto tra i tag sostituisce l'elenco: serve ai capitoli del kit, che hanno anche l'allenamento.
+ */
+import type { Raccolta } from '../lib/percorso';
+
+interface Props {
+  raccolta: Raccolta;
+  /** Indirizzo degli appunti della materia. */
+  base: string;
+  /** Quanti capitoli ha il contenuto tra i tag; per l'elenco si contano da soli. */
+  capitoli?: number;
+  aperta?: boolean;
+}
+const { raccolta: r, base, aperta = false } = Astro.props;
+// Indice, introduzioni e ripasso si vedono nell'elenco ma non sono capitoli del libro.
+const capitoli = r.capitoli?.filter((c) => c.etichetta?.startsWith('Capitolo')).length ?? Astro.props.capitoli;
+const mb = r.pdf ? (r.pdf.bytes / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 }) : null;
+const breve = (etichetta: string | null) => etichetta?.replace(/^Capitolo /, 'Cap. ') ?? '';
+---
+
+<details class="raccolta" id={r.id} open={aperta}>
+  <summary>
+    <span class="raccolta__testa">
+      <h3>{r.titolo}</h3>
+      {r.nota && <span class="raccolta__nota">{r.nota}</span>}
+    </span>
+    {capitoli && <span class="raccolta__conto num">{capitoli} capitoli</span>}
+  </summary>
+  <div class="raccolta__corpo">
+    {r.pdf && <a class="raccolta__pdf" href={`${base}/${r.pdf.file}`} download>Scarica il PDF <span class="num">{mb}&nbsp;MB</span></a>}
+    {r.capitoli ? (
+      <ol class="capitoli">
+        {r.capitoli.map((c) => (
+          <li class="capitolo">
+            <a class="capitolo__titolo" href={`${base}/${c.file}`}>
+              <span class="capitolo__n num">{breve(c.etichetta)}</span>
+              <span>{c.titolo}</span>
+            </a>
+            {c.sezioni.length > 1 && (
+              <details>
+                <summary><span class="num">{c.sezioni.length}</span><span class="capitolo__parola"> argomenti</span><span class="visually-hidden"> di {c.titolo}</span></summary>
+                <ul>
+                  {c.sezioni.map((s) => <li><a href={`${base}/${c.file}#${s.id}`}>{s.titolo}</a></li>)}
+                </ul>
+              </details>
+            )}
+          </li>
+        ))}
+      </ol>
+    ) : <slot />}
+  </div>
+</details>
+
+<style>
+  .raccolta { border-top: var(--border); scroll-margin-top: calc(var(--nav-top-height) + var(--space-3)); }
+  .raccolta > summary { display: flex; align-items: center; gap: var(--space-4); min-height: 76px; padding: var(--space-3) 0; cursor: pointer; list-style: none; }
+  .raccolta > summary::-webkit-details-marker { display: none; }
+  .raccolta > summary::after { content: '+'; flex: none; width: 1ch; font-size: 22px; line-height: 1; text-align: center; }
+  .raccolta[open] > summary::after { content: '−'; }
+  .raccolta > summary:hover h3 { color: var(--color-accent); }
+  .raccolta__testa { display: grid; gap: 2px; min-width: 0; }
+  h3 { font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.2; }
+  .raccolta__nota { font-size: var(--text-sm); color: var(--color-ink-muted); line-height: 1.35; }
+  .raccolta__conto { margin-left: auto; flex: none; font-size: var(--text-sm); color: var(--color-ink-muted); }
+  .raccolta__corpo { padding-bottom: var(--space-6); }
+  .raccolta__pdf span { color: var(--color-ink-muted); }
+  .raccolta__pdf { display: inline-flex; align-items: center; gap: 0.5em; min-height: var(--tap-min); font-size: var(--text-sm); }
+
+  .capitoli { margin: 0; padding: 0; list-style: none; border-top: var(--border); }
+  .capitolo { position: relative; border-bottom: var(--border); }
+  .capitolo:last-child { border-bottom: 0; }
+  .capitolo__titolo { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); align-items: baseline; align-content: center; min-height: 60px; padding: var(--space-3) 8.5rem var(--space-3) 0; color: var(--color-ink); font-weight: var(--weight-semibold); line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+  .capitolo__titolo:hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+  .capitolo__n { font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--color-ink-muted); }
+  .capitolo summary { position: absolute; top: 0; right: 0; display: flex; align-items: center; justify-content: flex-end; gap: 0.35em; min-width: var(--tap-min); min-height: 60px; padding-left: var(--space-3); cursor: pointer; list-style: none; font-size: var(--text-sm); color: var(--color-ink-muted); }
+  .capitolo summary::-webkit-details-marker { display: none; }
+  .capitolo summary::after { content: ''; width: 6px; height: 6px; margin: -4px 3px 0 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform var(--dur) var(--ease); }
+  .capitolo details[open] summary::after { margin-top: 3px; transform: rotate(225deg); }
+  .capitolo summary:hover { color: var(--color-accent); }
+  .capitolo ul { margin: 0; padding: 0 0 var(--space-3) 3.75rem; list-style: none; }
+  .capitolo li a { display: flex; align-items: center; min-height: var(--tap-min); padding: var(--space-1) 0; font-size: var(--text-sm); line-height: 1.35; text-decoration: none; }
+  .capitolo li a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+  @media (max-width: 560px) {
+    .capitolo__parola { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .capitolo__titolo { grid-template-columns: 3.25rem minmax(0, 1fr); padding-right: 3.75rem; }
+    .capitolo ul { padding-left: 3.25rem; }
+  }
+</style>

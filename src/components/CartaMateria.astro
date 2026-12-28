@@ -1,5 +1,5 @@
 ---
-import type { Materia } from '../lib/percorso';
+import { contaDocumenti, type Materia } from '../lib/percorso';
 import { immagineMateria } from '../lib/immagini';
 import FotoMateria from './FotoMateria.astro';
 
@@ -17,7 +17,7 @@ const foto = immagineMateria(m.slug);
   <div class="corso__testo">
     <p class="corso__meta">{m.esame.tipo === 'Da definire' ? 'Esame da definire' : `Esame ${m.esame.tipo.toLowerCase()}`}, {m.cfu}&nbsp;CFU</p>
     <h3>{m.breve}</h3>
-    {m.appunti && <p class="corso__meta">{m.appunti.capitoli.length} documenti di appunti</p>}
+    {m.appunti && <p class="corso__meta">{contaDocumenti(m.appunti)} documenti di appunti{m.appunti.raccolte.length > 1 && ` in ${m.appunti.raccolte.length} raccolte`}</p>}
     {p && p.tot > 0 && (
       <div class="preparazione">
         <span class="barretta" role="img" aria-label={`${p.si} solidi, ${p.forse} in crescita, ${p.no} deboli su ${p.tot} argomenti`}>

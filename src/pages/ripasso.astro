@@ -5,7 +5,7 @@
  * (il retro è un <details>); con JavaScript: Spazio gira la carta, 1-4 danno il voto.
  */
 import Base from '../layouts/Base.astro';
-import { getMaterie } from '../lib/percorso';
+import { getMaterie, titoloDocumento } from '../lib/percorso';
 import { prossimaCarta, riepilogoRipasso } from '../lib/ripasso';
 import { anteprima, fase, VOTI } from '../lib/fsrs';
 import { capitoliDi, intervalloBreve, minutiRipasso } from '../lib/calcoli';
@@ -22,7 +22,7 @@ const tempi = carta ? await anteprima(carta.fsrs, adesso) : null;
 const statoCarta = carta ? fase(carta.fsrs) : null;
 
 const appunti = m?.appunti ? `/appunti/${m.appunti.slug}` : null;
-const titoloPagina = (file: string) => m?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file;
+const titoloPagina = (file: string) => titoloDocumento(m, file);
 const lettera = (i: number) => String.fromCharCode(65 + i);
 const tua = carta?.domanda.tipo === 'multipla' && carta.risposta !== null ? Number(carta.risposta) : null;
 const quando = (iso: string) =>

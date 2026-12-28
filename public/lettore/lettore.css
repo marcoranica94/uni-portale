@@ -228,6 +228,13 @@ html.lettore-continuo table {
     padding-top: 10px !important;
     padding-bottom: 10px !important;
   }
+  /* I margini del foglio A4 (13 mm) su un telefono tolgono un quarto della riga */
+  html.lettore-continuo .page-header,
+  html.lettore-continuo .page-body,
+  html.lettore-continuo .page-footer {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
   html.lettore-continuo .page-header > * {
     max-width: none !important;
     text-align: left !important;
@@ -247,8 +254,16 @@ html.lettore-continuo table {
 }
 
 /* I salti dell'indice non finiscono sotto la barra fissa */
-.page h1 {
+.page h1,
+.page h2 {
   scroll-margin-top: 72px;
+}
+@media (max-width: 760px) {
+  /* Sul telefono la barra va su due righe */
+  .page h1,
+  .page h2 {
+    scroll-margin-top: 112px;
+  }
 }
 
 /* Link alla ricerca nella barra */

@@ -57,6 +57,8 @@ Leggi il documento prima di modificarlo e passa sempre `if_version`.
 | `<corso>/kit-esame/kit-esame.{json,md}` (repository degli appunti) | Kit d'esame per materia, scritti e committati da `uni-agent` |
 | `src/`, `agente/`, `migrations/`, `scripts/` | Codice del portale e dell'agente locale |
 
+**Raccolte di appunti** (`raccolte` in `src/data/materie.json`): una materia può avere appunti su più libri o in più versioni, ognuno in una sottocartella di `da-studiare/`. Senza una voce in `raccolte` la sottocartella **non compare** nel portale. `scripts/sync-appunti.mjs` pubblica ogni raccolta divisa per capitolo (`scripts/dividi-capitoli.mjs` legge il capitolo dall'intestazione della pagina o dal titolo; gli originali restano interi) e `components/RaccoltaAppunti.astro` la mostra nella scheda materia. La voce senza `cartella` è la cartella principale: solo i suoi capitoli entrano nel kit, nella padronanza e nel calendario. Sociologia ne ha quattro: manuale, Beck in italiano semplice, Beck schemi dagli appunti a mano, Beck schemi di tutto il libro.
+
 Non pubblicare mai `fonti/` né `lavoro-agenti/` (dove sta anche `ocr/`): sono materiale protetto e restano solo in locale.
 
 ## Ambiente e comandi

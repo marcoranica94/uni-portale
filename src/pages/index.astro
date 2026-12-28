@@ -59,7 +59,12 @@ const MOTIVI: Record<MotivoCapitolo, (q: string) => string> = {
   'da-rinfrescare': () => '',
 };
 const minuti = mirata ? (orale ? 15 : CAPITOLO.scritto.minuti) : orale ? ORALE.minuti : FORMATI.breve.minuti;
-const appuntiMossa = adesso?.m.appunti ? `/appunti/${adesso.m.appunti.slug}/${capitoloMirato?.file ?? primoCapitolo?.file ?? ''}` : null;
+// Con più raccolte (manuale, Beck…) e nessun capitolo da allenare si parte dall'elenco nella scheda materia.
+const appuntiMossa = !adesso?.m.appunti
+  ? null
+  : !capitoloMirato && adesso.m.appunti.raccolte.length > 1
+    ? `/materie/${adesso.m.slug}#appunti`
+    : `/appunti/${adesso.m.appunti.slug}/${capitoloMirato?.file ?? primoCapitolo?.file ?? ''}`;
 
 const rigaCalendario = (() => {
   if (!piano || piano.stato === 'passato' || !adesso) return null;
