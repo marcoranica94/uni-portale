@@ -96,3 +96,15 @@ test('le domande parlano della materia, mai degli schemi o degli appunti', () =>
   const sbagliate = righe.filter((r) => [r.testo, r.opzioni, r.spiegazione, r.risposta_modello].some((t) => rimando.test(String(t ?? ''))));
   assert.deepEqual(sbagliate.map((r) => r.id), []);
 });
+
+test('crocette di Sociologia: 4 opzioni diverse e la giusta non si riconosce dalla lunghezza', () => {
+  const righe = banca().prepare("SELECT id, opzioni, corretta FROM domande WHERE codice = ? AND tipo = 'multipla' AND archiviata = 0").all(SOCIOLOGIA);
+  let piuLunga = 0;
+  for (const r of righe) {
+    const opzioni = JSON.parse(String(r.opzioni)) as string[];
+    assert.equal(new Set(opzioni).size, 4, String(r.id));
+    const giusta = opzioni[Number(r.corretta)].length;
+    if (opzioni.every((o, i) => i === Number(r.corretta) || o.length < giusta)) piuLunga++;
+  }
+  assert.ok(piuLunga / righe.length < 0.4, `la giusta è la più lunga in ${piuLunga} su ${righe.length}`);
+});

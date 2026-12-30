@@ -10,7 +10,7 @@ import { leggiKit } from './kit.ts';
 
 const NUCLEI_PER_BLOCCO = 8;
 
-const MULTIPLA = `- 2 domande "multipla": 4 opzioni plausibili, una sola giusta ("corretta" = indice da 0); le opzioni sbagliate devono sfruttare gli "erroriTipici" del nucleo o confusioni realistiche, non assurdità; varia la posizione della risposta giusta; "spiegazione" dice perché è giusta e perché le altre no; "puntiChiave" e "rispostaModello" vuoti.`;
+const MULTIPLA = `- 2 domande "multipla": 4 opzioni plausibili, una sola giusta ("corretta" = indice da 0); le opzioni sbagliate devono sfruttare gli "erroriTipici" del nucleo o confusioni realistiche, non assurdità né concetti di altri argomenti, e avere lunghezza simile alla giusta; varia la posizione della risposta giusta; "spiegazione" dice perché è giusta e perché le altre no; "puntiChiave" e "rispostaModello" vuoti.`;
 
 const ISTRUZIONI = (materia: string, formato: string, soloAperte: boolean) => `Prepari domande per simulare l'esame ${soloAperte ? 'orale' : 'scritto'} di "${materia}". Hai qui sotto alcuni NUCLEI del kit d'esame (in JSON): usa SOLO il loro contenuto.
 
