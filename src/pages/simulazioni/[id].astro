@@ -78,10 +78,15 @@ const sufficiente = (sim.voto ?? 0) >= 18;
 
       <nav class="comandi" aria-label="Navigazione tra le domande">
         <button type="button" class="btn" id="indietro">Indietro</button>
-        <div class="pallini" id="pallini" aria-hidden="true"></div>
         <button type="button" class="btn btn--primary" id="avanti">Avanti</button>
-        <p class="aiuto-tasti" aria-hidden="true"><span class="tasto">1–4</span> risposta · <span class="tasto">←</span> <span class="tasto">→</span> domande</p>
       </nav>
+      <div class="indice">
+        <div class="numeri" id="numeri" role="group" aria-label="Vai alla domanda">
+          {risposte.map((r, i) => <button type="button" class="numero num" data-vai={i}>{r.ordine}</button>)}
+        </div>
+        <button type="button" class="salta" id="salta" hidden></button>
+        <p class="aiuto-tasti" aria-hidden="true"><span class="tasto">1–4</span> risposta · <span class="tasto">←</span> <span class="tasto">→</span> domande</p>
+      </div>
 
       <div class="consegna pannello" id="consegna">
         <p><strong>Pronto a consegnare?</strong> <span class="muted" id="riepilogo-risposte"></span></p>
@@ -226,7 +231,8 @@ const sufficiente = (sim.voto ?? 0) >= 18;
     const avanti = document.getElementById('avanti') as HTMLButtonElement;
     const consegnaBox = document.getElementById('consegna') as HTMLElement;
     const progresso = document.getElementById('progresso') as HTMLElement;
-    const pallini = document.getElementById('pallini') as HTMLElement;
+    const numeri = Array.from(document.querySelectorAll<HTMLButtonElement>('#numeri .numero'));
+    const salta = document.getElementById('salta') as HTMLButtonElement;
     const riepilogo = document.getElementById('riepilogo-risposte') as HTMLElement;
     let attuale = 0;
 
@@ -252,22 +258,26 @@ const sufficiente = (sim.voto ?? 0) >= 18;
       });
       return v;
     };
-    const risposta = (i: number) => {
-      const nome = domande[i].querySelector<HTMLInputElement | HTMLTextAreaElement>('[name]')!.name;
-      return valoriCorrenti()[nome];
+    /** Indici delle domande ancora senza risposta. */
+    const mancanti = () => {
+      const valori = valoriCorrenti();
+      return domande.flatMap((d, i) => (valori[d.querySelector<HTMLInputElement | HTMLTextAreaElement>('[name]')!.name]?.trim() ? [] : [i]));
+    };
+    const aggiornaNumeri = () => {
+      const vuote = mancanti();
+      numeri.forEach((b, i) => {
+        const fatta = !vuote.includes(i);
+        b.classList.toggle('numero--fatto', fatta);
+        b.setAttribute('aria-label', `Domanda ${i + 1}, ${fatta ? 'con risposta' : 'senza risposta'}`);
+        if (i === attuale) b.setAttribute('aria-current', 'step');
+        else b.removeAttribute('aria-current');
+      });
+      // Inutile se manca solo la domanda che hai davanti.
+      salta.hidden = !vuote.length || vuote[0] === attuale;
+      salta.textContent = `Vai alla prima senza risposta (domanda ${(vuote[0] ?? 0) + 1})`;
     };
 
-    const disegnaPallini = () => {
-      pallini.replaceChildren(
-        ...domande.map((_, i) => {
-          const b = document.createElement('span');
-          b.className = 'pallino' + (i === attuale ? ' pallino--attuale' : '') + (risposta(i) ? ' pallino--fatto' : '');
-          return b;
-        }),
-      );
-    };
-
-    const mostra = (i: number) => {
+    const mostra = (i: number, scorri = true) => {
       attuale = Math.max(0, Math.min(domande.length, i));
       domande.forEach((d, j) => (d.hidden = j !== attuale));
       const fine = attuale === domande.length;
@@ -276,14 +286,17 @@ const sufficiente = (sim.voto ?? 0) >= 18;
       avanti.hidden = fine;
       avanti.textContent = attuale === domande.length - 1 ? 'Rivedi e consegna' : 'Avanti';
       progresso.textContent = fine ? 'Consegna' : `Domanda ${attuale + 1} di ${domande.length}`;
-      const date = domande.filter((_, j) => risposta(j)).length;
+      const date = domande.length - mancanti().length;
       riepilogo.textContent = `${date} risposte date su ${domande.length}.`;
-      disegnaPallini();
-      window.scrollTo({ top: 0 });
+      aggiornaNumeri();
+      // All'inizio della domanda, non in cima alla pagina: titolo e intestazione non tornano ogni volta.
+      if (scorri) form.scrollIntoView({ block: 'start' });
     };
 
     indietro.addEventListener('click', () => mostra(attuale - 1));
     avanti.addEventListener('click', () => mostra(attuale + 1));
+    numeri.forEach((b, i) => b.addEventListener('click', () => mostra(i)));
+    salta.addEventListener('click', () => mostra(mancanti()[0] ?? domande.length));
 
     // Tastiera: 1-4 sceglie la risposta, frecce o J/K tra le domande. Spente mentre scrivi in un campo.
     document.addEventListener('keydown', (e) => {
@@ -317,7 +330,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
         const conta = t.closest('.aperta')?.querySelector('.conta');
         if (conta) conta.textContent = `${t.value.trim() ? t.value.trim().split(/\s+/).length : 0} parole`;
       }
-      disegnaPallini();
+      aggiornaNumeri();
     });
     form.addEventListener('submit', () => {
       try {
@@ -376,7 +389,8 @@ const sufficiente = (sim.voto ?? 0) >= 18;
       });
     }
 
-    mostra(0);
+    // Riprendendo la prova si riparte dalla prima domanda senza risposta; se ci sono tutte, dalla consegna.
+    mostra(mancanti()[0] ?? domande.length, false);
   }
 </script>
 
@@ -453,7 +467,6 @@ const sufficiente = (sim.voto ?? 0) >= 18;
     clip: rect(0 0 0 0);
   }
   .aiuto-tasti {
-    flex-basis: 100%;
     font-size: var(--text-xs);
     color: var(--color-ink-faint);
     text-align: center;
@@ -552,35 +565,85 @@ const sufficiente = (sim.voto ?? 0) >= 18;
   .conta {
     font-size: var(--text-sm);
   }
-  .comandi {
+  .comandi,
+  .indice {
     display: none;
   }
+  /* Sempre a portata, anche con domande più lunghe dello schermo; su telefono sta sopra la navigazione. */
   .esame--js .comandi {
+    position: sticky;
+    bottom: calc(var(--nav-bottom-height) + env(safe-area-inset-bottom, 0px));
+    z-index: 5;
     display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
-    align-items: center;
+    gap: var(--space-3);
+    padding-block: var(--space-3);
+    background: var(--color-paper);
+  }
+  .comandi .btn {
+    flex: 1 1 0;
+  }
+  .esame--js .indice {
+    display: grid;
     gap: var(--space-3);
   }
-  .pallini {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    justify-content: center;
+  @media (min-width: 800px) {
+    .barra-esame {
+      top: var(--nav-top-height);
+    }
+    .esame--js .comandi {
+      bottom: 0;
+    }
+    .comandi .btn {
+      flex: 0 1 auto;
+      min-width: 9rem;
+    }
   }
-  .pallini :global(.pallino) {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: 1.5px solid var(--color-rule-strong);
+  .numeri {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: var(--space-2);
   }
-  .pallini :global(.pallino--fatto) {
-    background: var(--color-ink-muted);
-    border-color: var(--color-ink-muted);
+  /* Vuoto: da fare. Pieno: risposta data. Contorno spesso: quella che hai davanti. */
+  .numero {
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--color-rule-strong);
+    border-radius: var(--radius-md);
+    background: none;
+    font: inherit;
+    color: var(--color-ink);
+    cursor: pointer;
   }
-  .pallini :global(.pallino--attuale) {
+  .numero:hover {
     border-color: var(--color-accent);
-    box-shadow: 0 0 0 2px var(--color-accent-soft);
+  }
+  .numero--fatto {
+    border-color: var(--color-primary-edge);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    font-weight: var(--weight-semibold);
+  }
+  .numero[aria-current] {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 1px;
+  }
+  .numero:focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  .salta {
+    min-height: var(--tap-min);
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--color-accent);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .salta[hidden] {
+    display: none;
   }
   .consegna {
     display: grid;
