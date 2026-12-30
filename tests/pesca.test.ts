@@ -89,3 +89,10 @@ test('esame Beck: rubriche valide e nuclei esistenti', () => {
     assert.ok(JSON.parse(String(r.punti_chiave)).length >= 4);
   }
 });
+
+test('le domande parlano della materia, mai degli schemi o degli appunti', () => {
+  const righe = banca().prepare("SELECT id, testo, opzioni, spiegazione, risposta_modello FROM domande WHERE archiviata = 0").all();
+  const rimando = /\b(negli|degli|gli|dagli) (schemi|appunti)\b|\bnel kit\b/i;
+  const sbagliate = righe.filter((r) => [r.testo, r.opzioni, r.spiegazione, r.risposta_modello].some((t) => rimando.test(String(t ?? ''))));
+  assert.deepEqual(sbagliate.map((r) => r.id), []);
+});

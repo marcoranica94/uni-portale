@@ -18,7 +18,7 @@ Per OGNI nucleo produci:
 ${soloAperte ? '' : `${MULTIPLA}
 `}- ${soloAperte ? '3 domande "aperte", ciascuna su un aspetto diverso del nucleo (non tre varianti della stessa domanda),' : '1 domanda "aperta"'} formulata come la farebbe il docente: UNA o DUE frasi, al massimo due richieste (niente elenchi di sotto-domande: l'approfondimento lo fa il docente dopo, a voce o in correzione); "puntiChiave" = 3-6 elementi verificabili presi dalla rubrica del nucleo, e SOLO quelli che la domanda chiede esplicitamente (se vuoi valutare un elemento, chiedilo nella domanda; se non lo chiedi, non metterlo nella rubrica); "rispostaModello" = risposta completa ma concisa (6-10 righe); "opzioni" vuoto, "corretta" null, "spiegazione" vuota.
 
-Regole: italiano corretto; niente fatti, date o autori che non siano nel nucleo; ogni domanda indica il proprio "nucleo" (es. "N07"); niente domande su indici, legende o convenzioni grafiche.
+Regole: italiano corretto; niente fatti, date o autori che non siano nel nucleo; ogni domanda indica il proprio "nucleo" (es. "N07"); niente domande su indici, legende o convenzioni grafiche; ogni domanda deve reggersi da sola come in un esame universitario: chiedi della materia e mai del materiale (vietato "negli schemi", "negli appunti", "nel kit", "nel testo"), con un soggetto chiaro e, quando serve, il nome dell'autore o della teoria.
 Formato dell'esame reale: ${formato}`;
 
 /**
