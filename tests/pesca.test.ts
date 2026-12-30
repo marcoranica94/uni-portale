@@ -108,3 +108,9 @@ test('crocette di Sociologia: 4 opzioni diverse e la giusta non si riconosce dal
   }
   assert.ok(piuLunga / righe.length < 0.4, `la giusta è la più lunga in ${piuLunga} su ${righe.length}`);
 });
+
+test('le aperte su Beck si capiscono da sole: citano sempre Beck', () => {
+  const righe = banca().prepare("SELECT id, testo FROM domande WHERE id LIKE 'sociologia-beck-%' AND tipo = 'aperta' AND archiviata = 0").all();
+  assert.ok(righe.length >= 100);
+  assert.deepEqual(righe.filter((r) => !String(r.testo).includes('Beck')).map((r) => r.id), []);
+});
