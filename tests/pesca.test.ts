@@ -50,3 +50,42 @@ test('aperte su Beck: due domande di capitoli diversi', () => {
     assert.notEqual(file.get(due[0]), file.get(due[1]));
   }
 });
+
+test('esame Beck: 8 domande nuove per capitolo, prima le 4 del corso', () => {
+  const db = banca();
+  for (let n = 1; n <= 6; n++) {
+    const prima = pesca(db, sqlPesca({ filtro: 'capitolo_beck = ?' }), SOCIOLOGIA, 'aperta', n, 4);
+    assert.deepEqual(prima.sort(), [1, 2, 3, 4].map((i) => `sociologia-beck-c${n}d${i}`));
+    segna(db, prima);
+    const dopo = pesca(db, sqlPesca({ filtro: 'capitolo_beck = ?' }), SOCIOLOGIA, 'aperta', n, 4);
+    assert.equal(dopo.length, 4);
+    assert.ok(dopo.every((id) => !prima.includes(id)));
+  }
+});
+
+test('esame Beck su tutti i capitoli: quattro capitoli diversi, 6 esami con le sole domande del corso', () => {
+  const db = banca();
+  const cap = new Map(db.prepare('SELECT id, capitolo_beck AS c, docente FROM domande WHERE capitolo_beck IS NOT NULL').all().map((r) => [String(r.id), r]));
+  for (let i = 0; i < 6; i++) {
+    const ids = pesca(db, sqlPesca({ filtro: 'capitolo_beck > ?', alternaBeck: true }), SOCIOLOGIA, 'aperta', 0, 4);
+    assert.equal(new Set(ids.map((id) => cap.get(id)!.c)).size, 4);
+    if (i === 0) assert.ok(ids.every((id) => cap.get(id)!.docente === 1));
+    segna(db, ids);
+  }
+});
+
+test("test d'esame: le aperte su Beck partono dalle domande del corso", () => {
+  const db = banca();
+  const due = pesca(db, sqlPesca({ lotto: true, alternaCapitoli: true }), SOCIOLOGIA, 'aperta', 'beck-esame', 2);
+  assert.ok(due.every((id) => /^sociologia-beck-c\dd\d$/.test(id)), due.join());
+});
+
+test('esame Beck: rubriche valide e nuclei esistenti', () => {
+  const db = banca();
+  const righe = db.prepare("SELECT d.*, n.file AS file_nucleo FROM domande d LEFT JOIN nuclei n ON n.codice = d.codice AND n.id = d.nucleo WHERE d.id LIKE 'sociologia-beck-c%'").all();
+  assert.equal(righe.length, 48);
+  for (const r of righe) {
+    assert.equal(r.file, r.file_nucleo, String(r.id));
+    assert.ok(JSON.parse(String(r.punti_chiave)).length >= 4);
+  }
+});

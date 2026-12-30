@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { controllaOrigine } from '../../../lib/origine';
 import { getMaterie } from '../../../lib/percorso';
-import { creaSimulazione, riforniscoBersaglio, argomentiKit, FORMATI, SOCIOLOGIA, DIRITTO_PUBBLICO, type Allenamento, type Bersaglio, type Formato, type Modalita } from '../../../lib/simulazioni';
+import { creaSimulazione, creaEsameBeck, CAPITOLI_BECK, riforniscoBersaglio, argomentiKit, FORMATI, SOCIOLOGIA, DIRITTO_PUBBLICO, type Allenamento, type Bersaglio, type Formato, type Modalita } from '../../../lib/simulazioni';
 
 export const prerender = false;
 
@@ -15,6 +15,14 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
   const modalita: Modalita = dati.get('modalita') === 'orale' ? 'orale' : 'scritto';
   const materia = (await getMaterie()).find((m) => m.codice === codice);
   if (!materia || !Object.hasOwn(FORMATI, formato)) return new Response('Richiesta non valida', { status: 400 });
+  // Esame Beck: a voce, su un capitolo del libro (1-6) o su tutti (0).
+  const beck = dati.get('beck');
+  if (beck !== null) {
+    const n = Number(beck);
+    if (codice !== SOCIOLOGIA || beck === '' || (n !== 0 && !CAPITOLI_BECK.some((c) => c.n === n))) return new Response('Capitolo non valido', { status: 400 });
+    const prova = await creaEsameBeck(n, dati.get('dal_vivo') === '1');
+    return new Response(null, { status: 303, headers: { Location: prova ? `/simulazioni/${prova}` : `/materie/${materia.slug}?esito=senza-domande#simula` } });
+  }
   // "Allena": un capitolo degli appunti della materia, oppure un argomento del suo kit.
   const capitolo = String(dati.get('capitolo') ?? '');
   const argomento = String(dati.get('argomento') ?? '');

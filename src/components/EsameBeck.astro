@@ -1,0 +1,182 @@
+---
+/** Esame Beck: domande aperte a voce, un capitolo per volta o tutti insieme; le risposte le valuta l'agente. */
+import Badge from './Badge.astro';
+import { CAPITOLI_BECK, ESAME_BECK, type contaBeck } from '../lib/simulazioni';
+
+interface Props {
+  codice: string;
+  conteggio: Awaited<ReturnType<typeof contaBeck>>;
+  agenteOnline: boolean;
+}
+const { codice, conteggio, agenteOnline } = Astro.props;
+---
+
+<section class="beck" id="esame-beck" aria-labelledby="esame-beck-titolo">
+  <form method="post" action="/api/simulazioni">
+    <input type="hidden" name="codice" value={codice} />
+    <div class="testa">
+      <h2 id="esame-beck-titolo">Esame Beck</h2>
+      <p class="formato">{ESAME_BECK.domande} domande aperte: rispondi a voce, Claude valuta contenuto ed esposizione. Prima escono quelle del corso.</p>
+      <button class="btn btn--primary btn--largo" type="submit" name="beck" value="0">Inizia su tutti i capitoli</button>
+      <label class="vivo">
+        <input type="checkbox" name="dal_vivo" value="1" checked={agenteOnline} disabled={!agenteOnline} />
+        <span>Domande di approfondimento <small>Dopo ogni risposta il docente può chiederti di più{!agenteOnline && ': serve l’agente acceso sul PC'}.</small></span>
+      </label>
+      <p class="agente">
+        <Badge stato={agenteOnline ? 'online' : 'offline'} label={agenteOnline ? 'Claude collegato' : 'Claude non collegato'} />
+        {!agenteOnline && <span>Puoi rispondere lo stesso: la valutazione parte quando <a href="/agente">avvii l’agente</a>.</span>}
+      </p>
+    </div>
+    <div class="capitoli">
+      <h3>Ripassa un capitolo</h3>
+      <ul>
+        {CAPITOLI_BECK.map((c) => {
+          const x = conteggio.get(c.n) ?? { domande: 0, uscite: 0 };
+          return (
+            <li>
+              <button type="submit" name="beck" value={c.n} disabled={x.domande < ESAME_BECK.domande}>
+                <span class="numero num" aria-hidden="true">{c.n}</span>
+                <span class="titolo"><span class="visually-hidden">Capitolo {c.n}: </span>{c.titolo}</span>
+                <span class="uscite num">{x.uscite} di {x.domande} già fatte</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  </form>
+</section>
+
+<style>
+  .beck {
+    scroll-margin-top: calc(var(--nav-top-height) + var(--space-4));
+  }
+  form {
+    display: grid;
+    gap: var(--space-6);
+    margin: 0;
+  }
+  .testa {
+    display: grid;
+    gap: var(--space-4);
+    align-content: start;
+    justify-items: start;
+    min-width: 0;
+  }
+  h2 {
+    font-size: var(--text-xl);
+    font-weight: var(--weight-medium);
+  }
+  h3 {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-base);
+    font-weight: var(--weight-medium);
+  }
+  .formato {
+    max-width: 52ch;
+    font-size: var(--text-lg);
+    line-height: 1.4;
+  }
+  .vivo {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    max-width: 56ch;
+    min-height: var(--tap-min);
+    padding-block: var(--space-2);
+    cursor: pointer;
+  }
+  .vivo:has(input:disabled) {
+    color: var(--color-ink-muted);
+    cursor: not-allowed;
+  }
+  .vivo input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 2px 0 0;
+    accent-color: var(--color-accent);
+  }
+  .vivo small {
+    display: block;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    color: var(--color-ink-muted);
+  }
+  .agente {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    font-size: var(--text-sm);
+    color: var(--color-ink-muted);
+  }
+  .capitoli {
+    min-width: 0;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-bottom: var(--border);
+  }
+  li {
+    border-top: var(--border);
+  }
+  li button {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+    gap: var(--space-3);
+    align-items: center;
+    width: 100%;
+    min-height: 52px;
+    padding: var(--space-2) var(--space-2);
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--color-ink);
+    text-align: left;
+    cursor: pointer;
+  }
+  li button:hover {
+    background: var(--color-surface-muted);
+  }
+  li button:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+  li button:disabled {
+    color: var(--color-ink-muted);
+    cursor: not-allowed;
+  }
+  .numero {
+    font-size: var(--text-lg);
+    color: var(--color-accent);
+  }
+  .titolo {
+    line-height: 1.3;
+  }
+  .uscite {
+    font-size: var(--text-xs);
+    color: var(--color-ink-muted);
+  }
+  @media (max-width: 640px) {
+    .testa > .btn {
+      width: 100%;
+    }
+    li button {
+      grid-template-columns: 1.5rem minmax(0, 1fr);
+    }
+    .uscite {
+      grid-column: 2;
+      margin-top: calc(-1 * var(--space-2));
+    }
+  }
+  @media (min-width: 900px) {
+    form {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+      gap: 48px;
+      padding-inline: 28px;
+    }
+  }
+</style>

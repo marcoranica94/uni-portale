@@ -2,14 +2,17 @@ import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { controllaOrigine } from '../../../../lib/origine';
 import { metricheParlato, type Parola } from '../../../../lib/calcoli';
-import { chiediProssima, salvaTrascrizione } from '../../../../lib/simulazioni';
+import { chiediProssima, salvaTrascrizione, SOCIOLOGIA } from '../../../../lib/simulazioni';
 
 export const prerender = false;
 
 const MODELLO = '@cf/openai/whisper-large-v3-turbo';
 const MAX_BYTE = 25 * 1024 * 1024;
 // Spinge Whisper a trascrivere anche gli intercalari, che altrimenti tende a ripulire.
+// Il lessico della materia aiuta a riconoscere i termini tecnici.
 const PROMPT = 'Ehm, allora... cioè, diciamo che, uhm, lo Stato è un ordinamento giuridico, insomma.';
+const PROMPT_SOCIOLOGIA =
+  "Ehm, allora... cioè, diciamo che, uhm, per Ulrich Beck l'individualizzazione, l'effetto boomerang, l'effetto ascensore, la società cetuale, Marx, Weber, Simmel, insomma.";
 
 interface UscitaWhisper {
   text?: string;
@@ -48,7 +51,8 @@ export const POST: APIRoute = async ({ request, url, locals, params }) => {
   if (audio.byteLength < 2000) return json({ errore: 'Registrazione vuota o troppo breve.' }, 400);
   if (audio.byteLength > MAX_BYTE) return json({ errore: 'Registrazione troppo lunga.' }, 413);
 
-  const opzioni = { language: 'it', task: 'transcribe', initial_prompt: PROMPT };
+  const sim = await env.DB.prepare('SELECT codice FROM simulazioni WHERE id = ?').bind(String(params.id)).first<{ codice: string }>();
+  const opzioni = { language: 'it', task: 'transcribe', initial_prompt: sim?.codice === SOCIOLOGIA ? PROMPT_SOCIOLOGIA : PROMPT };
   let uscita: UscitaWhisper;
   try {
     // Senza conversione in base64: il modello accetta il corpo binario con il tipo.

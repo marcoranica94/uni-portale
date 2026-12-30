@@ -5,13 +5,14 @@ import TipoEsame from '../../components/TipoEsame.astro';
 import { getMaterie } from '../../lib/percorso';
 import { getVoti, statoMateria, votoTesto } from '../../lib/voti';
 import { getKit, ultimoLavoro, statoAgenti } from '../../lib/coda';
-import { contaBanca, contaTest, storico, FORMATI, SOCIOLOGIA, DIRITTO_PUBBLICO, ORALE, CAPITOLO, getProfilo, padronanzaCompleta, pianoMateria, giornoRoma } from '../../lib/simulazioni';
+import { contaBanca, contaBeck, contaTest, storico, FORMATI, SOCIOLOGIA, DIRITTO_PUBBLICO, ORALE, CAPITOLO, getProfilo, padronanzaCompleta, pianoMateria, giornoRoma } from '../../lib/simulazioni';
 import { prossimoCapitolo, maggioranza, type StatoPadronanza, type MotivoCapitolo } from '../../lib/calcoli';
 import Emiciclo from '../../components/Emiciclo.astro';
 import StatoCapitolo from '../../components/StatoCapitolo.astro';
 import Calendario from '../../components/Calendario.astro';
 import StoricoProve from '../../components/StoricoProve.astro';
 import ZonaTest from '../../components/ZonaTest.astro';
+import EsameBeck from '../../components/EsameBeck.astro';
 import CapitoliArgomenti from '../../components/CapitoliArgomenti.astro';
 import RaccoltaAppunti from '../../components/RaccoltaAppunti.astro';
 import FotoMateria from '../../components/FotoMateria.astro';
@@ -41,6 +42,7 @@ const simulazioni = m.codice ? await storico(m.codice, 8) : [];
 const scritto = m.esame.tipo === 'Scritto';
 const sociologia = m.codice === SOCIOLOGIA;
 const test = sociologia ? await contaTest() : null;
+const beck = sociologia ? await contaBeck() : null;
 const dirittoPubblico = m.codice === DIRITTO_PUBBLICO;
 const oraleEsame = m.esame.tipo === 'Orale';
 const simulabile = !!banca && banca.totale > 0 && (scritto || oraleEsame);
@@ -130,6 +132,7 @@ const esitoProve = ['senza-domande', 'simulazione-eliminata', 'non-finite-elimin
   {test && (
     <ZonaTest codice={m.codice!} conteggio={test} prove={simulazioni} capitoli={m.appunti?.capitoli ?? []} argomenti={argomenti} messaggio={esitoProve} />
   )}
+  {beck && <EsameBeck codice={m.codice!} conteggio={beck} agenteOnline={agente.online} />}
 
   <div class="colonne">
     <div class="principale">

@@ -23,8 +23,20 @@ export const PROVA_SOCIOLOGIA = { multiple: 15, beck: 2, minuti: FORMATI.complet
 export const ALLENAMENTI = { manuale: 'Solo crocette', beck: 'Solo Beck', autonomo: 'Autocorrezione' } as const;
 export type Allenamento = keyof typeof ALLENAMENTI;
 
+/** Esame Beck: interrogazione a voce su un capitolo della Società del rischio (1-6) o su tutti (0). */
+export const ESAME_BECK = { domande: 4, minuti: 20 } as const;
+export const CAPITOLI_BECK = [
+  { n: 1, titolo: 'La logica del rischio' },
+  { n: 2, titolo: 'Sapere, esperti e valori massimi' },
+  { n: 3, titolo: 'Oltre le classi: l’individualizzazione' },
+  { n: 4, titolo: 'Uomini, donne e famiglia' },
+  { n: 5, titolo: 'Biografie e istituzioni' },
+  { n: 6, titolo: 'Il lavoro flessibile' },
+] as const;
+
 /** Nome di una prova, uguale nella scheda della materia e nella pagina della prova. */
-export function nomeProva(s: Pick<Simulazione, 'codice' | 'formato' | 'modalita' | 'capitolo' | 'argomento' | 'allenamento'>): string {
+export function nomeProva(s: Pick<Simulazione, 'codice' | 'formato' | 'modalita' | 'capitolo' | 'argomento' | 'allenamento' | 'beck'>): string {
+  if (s.beck !== null) return s.beck ? `Esame Beck, capitolo ${s.beck}` : 'Esame Beck';
   if (s.codice === DIRITTO_PUBBLICO && s.allenamento === 'autonomo') return 'Orale con autocorrezione';
   if (s.allenamento && s.allenamento !== 'autonomo') return ALLENAMENTI[s.allenamento];
   if (s.modalita === 'orale') return ORALE.etichetta;
@@ -190,6 +202,35 @@ export async function contaTest() {
     .bind(SOCIOLOGIA)
     .first<{ n: number; nuove: number }>();
   return { crocette: r?.n ?? 0, nuove: r?.nuove ?? 0 };
+}
+
+/** Domande dell'esame Beck per capitolo: quante sono e quante già uscite. */
+export async function contaBeck(): Promise<Map<number, { domande: number; uscite: number }>> {
+  const { results } = await env.DB.prepare(
+    `SELECT capitolo_beck AS n, COUNT(*) AS domande, SUM(usata > 0) AS uscite FROM domande
+     WHERE codice = ? AND capitolo_beck IS NOT NULL AND archiviata = 0 GROUP BY capitolo_beck`,
+  )
+    .bind(SOCIOLOGIA)
+    .all<{ n: number; domande: number; uscite: number }>();
+  return new Map(results.map((r) => [r.n, { domande: r.domande, uscite: r.uscite }]));
+}
+
+/** Crea un'interrogazione su Beck: un capitolo, oppure (0) quattro domande di capitoli diversi. */
+export async function creaEsameBeck(capitolo: number, dalVivo: boolean): Promise<string | null> {
+  const { domande, minuti } = ESAME_BECK;
+  const { results } = await env.DB.prepare(
+    sqlPesca(capitolo ? { filtro: 'capitolo_beck = ?' } : { filtro: 'capitolo_beck > ?', alternaBeck: true }),
+  )
+    .bind(SOCIOLOGIA, 'aperta', capitolo, domande)
+    .all<{ id: string }>();
+  if (results.length < domande) return null;
+  const id = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO simulazioni (id, codice, formato, minuti, modalita, dal_vivo, beck) VALUES (?, ?, 'breve', ?, 'orale', ?, ?)").bind(id, SOCIOLOGIA, minuti, dalVivo ? 1 : 0, capitolo),
+    ...results.map((r, i) => env.DB.prepare('INSERT INTO risposte (simulazione, ordine, domanda, massimo) VALUES (?, ?, ?, ?)').bind(id, i + 1, r.id, PUNTI.aperta)),
+    ...results.map((r) => env.DB.prepare('UPDATE domande SET usata = usata + 1 WHERE id = ?').bind(r.id)),
+  ]);
+  return id;
 }
 
 /** Rifornimento: pochi nuclei, scelti dall'agente tra i meno coperti (presenti = domande già in banca per nucleo). */
@@ -549,6 +590,8 @@ export interface Simulazione {
   capitolo: string | null;
   argomento: string | null;
   allenamento: Allenamento | null;
+  /** Esame Beck: capitolo del libro, 0 = tutti, NULL per le altre prove. */
+  beck: number | null;
 }
 
 export interface Esito {
@@ -600,9 +643,9 @@ export async function getSimulazione(id: string): Promise<{ sim: Simulazione; ri
 }
 
 export async function storico(codice: string, limite = 5) {
-  const { results } = await env.DB.prepare('SELECT id, codice, formato, modalita, stato, creata, voto, punti, massimo, capitolo, argomento, allenamento FROM simulazioni WHERE codice = ? ORDER BY creata DESC LIMIT ?')
+  const { results } = await env.DB.prepare('SELECT id, codice, formato, modalita, stato, creata, voto, punti, massimo, capitolo, argomento, allenamento, beck FROM simulazioni WHERE codice = ? ORDER BY creata DESC LIMIT ?')
     .bind(codice, limite)
-    .all<Pick<Simulazione, 'id' | 'codice' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento' | 'allenamento'>>();
+    .all<Pick<Simulazione, 'id' | 'codice' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento' | 'allenamento' | 'beck'>>();
   return results;
 }
 
@@ -866,7 +909,7 @@ async function lavoroProssima(id: string, ordine: number) {
  */
 export async function chiediProssima(id: string, ordine: number): Promise<boolean> {
   const dati = await getSimulazione(id);
-  if (!dati || dati.sim.stato !== 'in_corso' || dati.sim.modalita !== 'orale' || !dati.sim.dal_vivo || dati.sim.capitolo || dati.sim.argomento) return false;
+  if (!dati || dati.sim.stato !== 'in_corso' || dati.sim.modalita !== 'orale' || !dati.sim.dal_vivo || dati.sim.capitolo || dati.sim.argomento || dati.sim.beck !== null) return false;
   const slot = dati.risposte.find((r) => r.ordine === ordine);
   if (!slot || slot.risposta) return false;
   const pendente = await lavoroProssima(id, ordine);
