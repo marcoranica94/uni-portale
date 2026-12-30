@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import Badge from '../../components/Badge.astro';
 import { getMaterie, titoloDocumento } from '../../lib/percorso';
-import { getSimulazione, nomeProva, CAPITOLI_BECK, DIRITTO_PUBBLICO, SOCIOLOGIA } from '../../lib/simulazioni';
+import { getSimulazione, nomeProva, valutabile, CAPITOLI_BECK, DIRITTO_PUBBLICO, SOCIOLOGIA } from '../../lib/simulazioni';
 import OraleInCorso from '../../components/OraleInCorso.astro';
 import MetricheParlato from '../../components/MetricheParlato.astro';
 import type { EsposizioneModello } from '../../shared/schemi';
@@ -17,14 +17,16 @@ const { sim, risposte } = dati;
 const m = (await getMaterie()).find((x) => x.codice === sim.codice);
 const orale = sim.modalita === 'orale';
 const oraleAutonomo = sim.codice === DIRITTO_PUBBLICO && sim.allenamento === 'autonomo';
-const autocorrezione = sim.allenamento === 'beck' || sim.allenamento === 'autonomo';
+// Se poi la valuta l'agente, la prova si mostra come tutte le altre.
+const autocorrezione = (sim.allenamento === 'beck' || sim.allenamento === 'autonomo') && sim.stato !== 'in_correzione' && sim.voto === null;
+const daValutare = valutabile(sim) && risposte.some((r) => r.domanda.tipo === 'aperta' && r.risposta?.trim());
 const etichetta = oraleAutonomo ? 'Allenamento orale' : nomeProva(sim);
 const sociologia = sim.codice === SOCIOLOGIA;
 const esameBeck = sim.beck !== null;
 const capitoloBeck = CAPITOLI_BECK.find((c) => c.n === sim.beck);
 const esposizione = sim.esposizione ? (JSON.parse(sim.esposizione) as EsposizioneModello) : null;
 const scadenza = Date.parse(sim.creata) + sim.minuti * 60_000;
-const agente = sim.stato === 'in_correzione' ? await statoAgenti() : null;
+const agente = sim.stato === 'in_correzione' || daValutare ? await statoAgenti() : null;
 const appunti = m?.appunti ? `/appunti/${m.appunti.slug}` : null;
 const titoloPagina = (file: string) => titoloDocumento(m, file);
 const lettera = (i: number) => String.fromCharCode(65 + i);
@@ -70,6 +72,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
               <div class="aperta__strumenti">
                 {!oraleAutonomo && <button type="button" class="btn detta" hidden>Detta</button>}
                 <span class="muted conta num" aria-live="off"></span>
+                <span class="stato-detta" role="status"></span>
               </div>
             </div>
           )}
@@ -105,7 +108,13 @@ const sufficiente = (sim.voto ?? 0) >= 18;
             {sim.massimo
               ? <p class="esito__voto num">{n(sim.punti)}<small> su {n(sim.massimo)} crocette giuste</small></p>
               : <p class="esito__voto esito__voto--attesa">Autocorrezione</p>}
-            <p>Confronta le tue risposte aperte con i modelli e i punti chiave qui sotto.</p>
+            <p>Confronta le tue risposte aperte con i modelli e i punti chiave qui sotto{daValutare && ', oppure falle valutare a Claude: ricevi punti, commento e voto in trentesimi'}.</p>
+            {daValutare && (
+              <form method="post" action={`/api/simulazioni/${sim.id}/valuta`} class="valuta">
+                <button class="btn btn--primary" type="submit">Fai valutare a Claude</button>
+                <Badge stato={agente?.online ? 'online' : 'offline'} label={agente?.online ? 'Claude collegato' : 'Claude non collegato: valuta quando avvii l’agente'} />
+              </form>
+            )}
           </>
         ) : sim.stato === 'in_correzione' ? (
           <>
@@ -235,6 +244,9 @@ const sufficiente = (sim.voto ?? 0) >= 18;
     const salta = document.getElementById('salta') as HTMLButtonElement;
     const riepilogo = document.getElementById('riepilogo-risposte') as HTMLElement;
     let attuale = 0;
+    // Dettatura in corso (per chiuderla) e trascrizioni non ancora arrivate.
+    let ferma: (() => void) | null = null;
+    const trascrizioni = new Set<Promise<void>>();
 
     form.classList.add('esame--js');
 
@@ -278,6 +290,8 @@ const sufficiente = (sim.voto ?? 0) >= 18;
     };
 
     const mostra = (i: number, scorri = true) => {
+      // Cambiando domanda la dettatura si chiude: il testo arriva comunque nella sua risposta.
+      ferma?.();
       attuale = Math.max(0, Math.min(domande.length, i));
       domande.forEach((d, j) => (d.hidden = j !== attuale));
       const fine = attuale === domande.length;
@@ -332,7 +346,18 @@ const sufficiente = (sim.voto ?? 0) >= 18;
       }
       aggiornaNumeri();
     });
-    form.addEventListener('submit', () => {
+    form.addEventListener('submit', async (e) => {
+      // Una dettatura ancora in trascrizione deve arrivare prima della consegna.
+      if (trascrizioni.size) {
+        e.preventDefault();
+        riepilogo.textContent = 'Finisco di trascrivere, poi consegno…';
+        await Promise.all(trascrizioni);
+        // Trascrizione fallita: si resta qui, la registrazione si può riprovare.
+        const fallita = domande.findIndex((d) => d.querySelector('.detta')?.textContent === 'Riprova la trascrizione');
+        if (fallita >= 0) mostra(fallita);
+        else form.requestSubmit();
+        return;
+      }
       try {
         localStorage.removeItem(chiave);
       } catch {}
@@ -354,37 +379,85 @@ const sufficiente = (sim.voto ?? 0) >= 18;
     aggiornaTempo();
     setInterval(aggiornaTempo, 1000);
 
-    // Dettatura con il riconoscimento vocale del browser (se disponibile)
-    const Riconoscimento = (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }).SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
-    if (Riconoscimento) {
+    // Dettatura: registra e trascrive sul server, con i termini della domanda. L'audio non viene salvato.
+    const MAX_DETTATURA = 300;
+    if (window.MediaRecorder && navigator.mediaDevices?.getUserMedia) {
       form.querySelectorAll<HTMLButtonElement>('.detta').forEach((b) => {
         b.hidden = false;
-        const area = b.closest('.aperta')!.querySelector('textarea')!;
-        let rec: any = null;
-        b.addEventListener('click', () => {
-          if (rec) {
-            rec.stop();
-            return;
-          }
-          rec = new Riconoscimento();
-          rec.lang = 'it-IT';
-          rec.continuous = true;
-          rec.interimResults = false;
-          rec.onresult = (ev: any) => {
-            for (let k = ev.resultIndex; k < ev.results.length; k++) {
-              if (ev.results[k].isFinal) area.value = `${area.value}${area.value && !area.value.endsWith(' ') ? ' ' : ''}${ev.results[k][0].transcript.trim()}`;
+        const box = b.closest('.aperta')!;
+        const area = box.querySelector('textarea')!;
+        const stato = box.querySelector<HTMLElement>('.stato-detta')!;
+        const ordine = area.name.slice(2);
+        let daRiprovare: Blob | null = null;
+
+        const trascrivi = async (blob: Blob) => {
+          b.disabled = true;
+          b.textContent = 'Trascrivo…';
+          stato.textContent = '';
+          daRiprovare = null;
+          try {
+            const r = await fetch(`/api/simulazioni/${id}/audio?ordine=${ordine}&parte=dettatura`, {
+              method: 'POST',
+              headers: { 'Content-Type': blob.type || 'audio/webm' },
+              body: blob,
+            });
+            const dati = await r.json().catch(() => ({}));
+            if (r.ok) {
+              area.value = `${area.value.trimEnd()}${area.value.trim() ? ' ' : ''}${dati.trascrizione}`;
+              area.dispatchEvent(new Event('input', { bubbles: true }));
+              stato.textContent = 'Rileggi e correggi se serve.';
+            } else {
+              if (r.status >= 500) daRiprovare = blob;
+              stato.textContent = dati.errore ?? `Errore ${r.status}.`;
             }
-            area.dispatchEvent(new Event('input', { bubbles: true }));
-          };
-          rec.onend = () => {
-            rec = null;
-            b.textContent = 'Detta';
-            b.classList.remove('detta--attiva');
-          };
-          rec.start();
-          b.textContent = 'Ferma la dettatura';
+          } catch {
+            daRiprovare = blob;
+            stato.textContent = 'Nessuna rete: la registrazione è ancora qui, riprova senza chiudere la pagina.';
+          }
+          b.disabled = false;
+          b.textContent = daRiprovare ? 'Riprova la trascrizione' : 'Detta';
+        };
+
+        b.addEventListener('click', async () => {
+          if (b.classList.contains('detta--attiva')) return ferma?.();
+          if (daRiprovare) return void trascrivi(daRiprovare);
+          let flusso: MediaStream;
+          b.disabled = true;
+          try {
+            flusso = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch {
+            stato.textContent = 'Microfono non autorizzato: consentilo nelle impostazioni del browser.';
+            return;
+          } finally {
+            b.disabled = false;
+          }
+          const tipo = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
+          const rec = new MediaRecorder(flusso, tipo ? { mimeType: tipo } : undefined);
+          const pezzi: Blob[] = [];
+          const inizio = Date.now();
+          const orologio = window.setInterval(() => {
+            const sec = Math.floor((Date.now() - inizio) / 1000);
+            b.textContent = `Ho finito ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+            if (sec >= MAX_DETTATURA) ferma?.();
+          }, 500);
+          const lavoro = new Promise<void>((ok) => {
+            rec.ondataavailable = (e) => e.data.size && pezzi.push(e.data);
+            rec.onstop = async () => {
+              clearInterval(orologio);
+              flusso.getTracks().forEach((t) => t.stop());
+              ferma = null;
+              b.classList.remove('detta--attiva');
+              await trascrivi(new Blob(pezzi, { type: rec.mimeType || tipo || 'audio/webm' }));
+              ok();
+            };
+          });
+          trascrizioni.add(lavoro);
+          lavoro.then(() => trascrizioni.delete(lavoro));
+          ferma = () => rec.state !== 'inactive' && rec.stop();
+          rec.start(1000);
+          b.textContent = 'Ho finito 0:00';
           b.classList.add('detta--attiva');
+          stato.textContent = 'Ti ascolto. Il testo compare quando premi «Ho finito».';
         });
       });
     }
@@ -557,6 +630,18 @@ const sufficiente = (sim.voto ?? 0) >= 18;
     justify-content: space-between;
     align-items: center;
     gap: var(--space-3);
+  }
+  .stato-detta {
+    flex-basis: 100%;
+    font-size: var(--text-sm);
+    color: var(--color-ink-muted);
+  }
+  .valuta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0;
   }
   .detta--attiva {
     border-color: var(--color-danger);

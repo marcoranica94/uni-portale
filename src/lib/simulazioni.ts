@@ -653,6 +653,54 @@ export async function storico(codice: string, limite = 5) {
  * Consegna: corregge subito le multiple; se ci sono aperte con testo, accoda la correzione all'agente.
  * `valori` contiene la risposta per ordine (indice come stringa per la multipla, testo per l'aperta).
  */
+/** Una risposta aperta pronta per la correzione dell'agente, con l'eventuale approfondimento in coda. */
+function perCorrezione(r: NonNullable<Awaited<ReturnType<typeof getSimulazione>>>['risposte'][number], testo: string): RichiestaCorrezione['risposte'][number] {
+  const extra =
+    r.approfondimento && r.rispostaExtra
+      ? `\n\n[Domanda di approfondimento del docente: ${r.approfondimento}]\n[Risposta dello studente: ${r.rispostaExtra}]`
+      : '';
+  return {
+    ordine: r.ordine,
+    nucleo: r.domanda.nucleo,
+    domanda: r.domanda.testo,
+    puntiChiave: r.domanda.puntiChiave,
+    rispostaModello: r.domanda.rispostaModello,
+    risposta: (testo + extra).slice(0, 10000),
+    massimo: r.massimo,
+    metriche: (r.metriche as Record<string, unknown> | null) ?? null,
+  };
+}
+
+/** Prova scritta di Sociologia consegnata con l'autocorrezione: le aperte non hanno ancora punti. */
+export const valutabile = (sim: Pick<Simulazione, 'codice' | 'stato' | 'modalita' | 'allenamento' | 'voto'>) =>
+  sim.codice === SOCIOLOGIA && sim.stato === 'corretta' && sim.modalita === 'scritto' && sim.voto === null
+  && (sim.allenamento === 'autonomo' || sim.allenamento === 'beck');
+
+/** Manda all'agente le aperte di una prova già consegnata con l'autocorrezione. */
+export async function valutaConAgente(id: string): Promise<boolean> {
+  const dati = await getSimulazione(id);
+  if (!dati || !valutabile(dati.sim)) return false;
+  const aperte = dati.risposte.filter((r) => r.domanda.tipo === 'aperta');
+  const date = aperte.filter((r) => r.risposta?.trim());
+  if (!date.length) return false;
+  // Il cambio di stato fa da lucchetto: un doppio tocco non accoda due correzioni.
+  const presa = await env.DB.prepare("UPDATE simulazioni SET stato = 'in_correzione', corretta = NULL WHERE id = ? AND stato = 'corretta' AND voto IS NULL").bind(id).run();
+  if (!presa.meta?.changes) return false;
+  const vuote = aperte.filter((r) => !r.risposta?.trim());
+  if (vuote.length) {
+    await env.DB.batch(vuote.map((r) => env.DB.prepare('UPDATE risposte SET punti = 0, esito = ? WHERE simulazione = ? AND ordine = ?')
+      .bind(JSON.stringify({ mancanti: r.domanda.puntiChiave, commento: 'Risposta non data.' }), id, r.ordine)));
+  }
+  await accoda('correzione', dati.sim.codice, {
+    simulazione: id,
+    codice: dati.sim.codice,
+    modalita: dati.sim.modalita,
+    istruzioni: (await getProfilo(dati.sim.codice)).istruzioni,
+    risposte: date.map((r) => perCorrezione(r, r.risposta!.trim())),
+  } satisfies RichiestaCorrezione);
+  return true;
+}
+
 export async function consegna(id: string, valori: Map<number, string>): Promise<'corretta' | 'in_correzione' | null> {
   const dati = await getSimulazione(id);
   if (!dati || dati.sim.stato !== 'in_corso') return null;
@@ -681,20 +729,7 @@ export async function consegna(id: string, valori: Map<number, string>): Promise
       );
     } else {
       aggiornamenti.push(env.DB.prepare('UPDATE risposte SET risposta = ? WHERE simulazione = ? AND ordine = ?').bind(v.slice(0, 8000), id, r.ordine));
-      const extra =
-        r.approfondimento && r.rispostaExtra
-          ? `\n\n[Domanda di approfondimento del docente: ${r.approfondimento}]\n[Risposta dello studente: ${r.rispostaExtra}]`
-          : '';
-      daCorreggere.push({
-        ordine: r.ordine,
-        nucleo: r.domanda.nucleo,
-        domanda: r.domanda.testo,
-        puntiChiave: r.domanda.puntiChiave,
-        rispostaModello: r.domanda.rispostaModello,
-        risposta: (v + extra).slice(0, 10000),
-        massimo: r.massimo,
-        metriche: (r.metriche as Record<string, unknown> | null) ?? null,
-      });
+      daCorreggere.push(perCorrezione(r, v));
     }
   }
 

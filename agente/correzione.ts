@@ -17,6 +17,7 @@ Regole:
 - Assegna i punti in proporzione ai punti chiave coperti correttamente (mezzi punti ammessi); togli per errori concettuali o attribuzioni sbagliate.
 - "coperti" e "mancanti" riportano i punti chiave della rubrica (riformulati brevemente); "errori" solo errori veri presenti nella risposta.
 - "commento": 2-3 frasi concrete su cosa aggiungere o correggere, in italiano, rivolgendoti allo studente con il tu.
+- Le risposte possono essere state dettate: ignora punteggiatura mancante e parole storpiate dalla trascrizione quando il termine inteso è chiaro (es. "PEC" per "Beck"), e non segnarle come errori.
 - Mantieni lo stesso "ordine" delle risposte ricevute.
 - "giudizio": valutazione complessiva in 2-3 frasi.`;
 

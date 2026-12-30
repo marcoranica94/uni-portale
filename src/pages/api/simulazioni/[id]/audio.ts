@@ -14,6 +14,10 @@ const PROMPT = 'Ehm, allora... cioè, diciamo che, uhm, lo Stato è un ordinamen
 const PROMPT_SOCIOLOGIA =
   "Ehm, allora... cioè, diciamo che, uhm, per Ulrich Beck l'individualizzazione, l'effetto boomerang, l'effetto ascensore, la società cetuale, Marx, Weber, Simmel, insomma.";
 
+// Dettatura nello scritto: testo pulito, con i termini della domanda a cui si risponde.
+const LESSICO_SOCIOLOGIA =
+  'Ulrich Beck, La società del rischio: modernizzazione riflessiva, individualizzazione, effetto boomerang, effetto ascensore, società cetuale, Marx, Weber, Durkheim, Simmel.';
+
 interface UscitaWhisper {
   text?: string;
   transcription_info?: { duration?: number };
@@ -35,12 +39,14 @@ const json = (dati: unknown, status = 200) =>
 /**
  * Riceve la registrazione di una risposta orale, la trascrive con Whisper (Workers AI),
  * calcola le metriche del parlato e salva SOLO testo e metriche: l'audio resta in memoria e viene scartato.
+ * Con `parte=dettatura` (scritto) restituisce il testo e non salva nulla: finisce nel campo della risposta.
  */
 export const POST: APIRoute = async ({ request, url, locals, params }) => {
   const bloccata = controllaOrigine({ request, url, locals });
   if (bloccata) return bloccata;
 
   const ordine = Number(url.searchParams.get('ordine'));
+  const dettatura = url.searchParams.get('parte') === 'dettatura';
   const parte = url.searchParams.get('parte') === 'approfondimento' ? 'approfondimento' : 'principale';
   if (!Number.isInteger(ordine) || ordine < 1) return json({ errore: 'Domanda non indicata.' }, 400);
   const tipo = (request.headers.get('Content-Type') ?? '').split(';')[0].trim() || 'audio/webm';
@@ -51,8 +57,17 @@ export const POST: APIRoute = async ({ request, url, locals, params }) => {
   if (audio.byteLength < 2000) return json({ errore: 'Registrazione vuota o troppo breve.' }, 400);
   if (audio.byteLength > MAX_BYTE) return json({ errore: 'Registrazione troppo lunga.' }, 413);
 
-  const sim = await env.DB.prepare('SELECT codice FROM simulazioni WHERE id = ?').bind(String(params.id)).first<{ codice: string }>();
-  const opzioni = { language: 'it', task: 'transcribe', initial_prompt: sim?.codice === SOCIOLOGIA ? PROMPT_SOCIOLOGIA : PROMPT };
+  const sim = await env.DB.prepare(
+    `SELECT s.codice, s.stato, s.modalita, d.testo FROM simulazioni s
+     JOIN risposte r ON r.simulazione = s.id AND r.ordine = ? JOIN domande d ON d.id = r.domanda WHERE s.id = ?`,
+  )
+    .bind(ordine, String(params.id))
+    .first<{ codice: string; stato: string; modalita: string; testo: string }>();
+  if (!sim) return json({ errore: 'Domanda non trovata.' }, 404);
+  if (dettatura && (sim.stato !== 'in_corso' || sim.modalita !== 'scritto')) return json({ errore: 'Prova non più modificabile.' }, 409);
+  const sociologia = sim.codice === SOCIOLOGIA;
+  const prompt = dettatura ? `${sociologia ? `${LESSICO_SOCIOLOGIA} ` : ''}${sim.testo}` : sociologia ? PROMPT_SOCIOLOGIA : PROMPT;
+  const opzioni = { language: 'it', task: 'transcribe', initial_prompt: prompt };
   let uscita: UscitaWhisper;
   try {
     // Senza conversione in base64: il modello accetta il corpo binario con il tipo.
@@ -69,6 +84,8 @@ export const POST: APIRoute = async ({ request, url, locals, params }) => {
   const parole = uscita.words ?? (uscita.segments ?? []).flatMap((s) => s.words ?? []);
   const metriche = metricheParlato(parole, uscita.transcription_info?.duration ?? null);
   if (!testo) return json({ errore: 'Non ho sentito parole: riprova avvicinandoti al microfono.' }, 422);
+
+  if (dettatura) return json({ trascrizione: testo });
 
   const salvata = await salvaTrascrizione(String(params.id), ordine, testo, metriche, parte);
   if (!salvata) return json({ errore: 'Simulazione non più modificabile.' }, 409);
