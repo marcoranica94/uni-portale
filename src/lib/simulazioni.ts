@@ -4,7 +4,7 @@ import type { DomandaCompleta, RichiestaApprofondimento, RichiestaCorrezione, Ri
 import { accoda, getKit, ultimoLavoro } from './coda';
 import { votoDa, padronanzaCapitoli, padronanzaArgomenti, capitoliDi, leggiGiorniStudio, pianoARitroso, MAI_PROVATO, type Padronanza, type EsitoRisposta } from './calcoli';
 import { getMaterie } from './percorso';
-import { sqlPesca } from './pesca';
+import { sqlPesca, CROCETTE_CAPITOLO, FILTRO_NUCLEI } from './pesca';
 import { carteDaSimulazione, eliminaCarteDi, giorniConRipasso } from './ripasso';
 export { domandaValida, votoDa } from './calcoli';
 
@@ -22,6 +22,8 @@ export const DIRITTO_PUBBLICO = 'SP-70001';
 export const PROVA_SOCIOLOGIA = { multiple: 15, beck: 2, minuti: FORMATI.completo.minuti };
 export const ALLENAMENTI = { manuale: 'Solo crocette', beck: 'Solo Beck', autonomo: 'Autocorrezione' } as const;
 export type Allenamento = keyof typeof ALLENAMENTI;
+/** Test di sole crocette, su tutto il manuale o su un capitolo. */
+export const CROCETTE = { domande: 15, minuti: 15 } as const;
 
 /** Esame Beck: interrogazione a voce su un capitolo della Società del rischio (1-6) o su tutti (0). */
 export const ESAME_BECK = { domande: 4, minuti: 20 } as const;
@@ -38,6 +40,7 @@ export const CAPITOLI_BECK = [
 export function nomeProva(s: Pick<Simulazione, 'codice' | 'formato' | 'modalita' | 'capitolo' | 'argomento' | 'allenamento' | 'beck'>): string {
   if (s.beck !== null) return s.beck ? `Esame Beck, capitolo ${s.beck}` : 'Esame Beck';
   if (s.codice === DIRITTO_PUBBLICO && s.allenamento === 'autonomo') return 'Orale con autocorrezione';
+  if (s.allenamento === 'manuale' && s.capitolo) return 'Crocette mirate';
   if (s.allenamento && s.allenamento !== 'autonomo') return ALLENAMENTI[s.allenamento];
   if (s.modalita === 'orale') return ORALE.etichetta;
   if (s.capitolo || s.argomento) return 'Mirata';
@@ -233,6 +236,22 @@ export async function creaEsameBeck(capitolo: number, dalVivo: boolean): Promise
   return id;
 }
 
+/** Crea un test di crocette su un solo capitolo del manuale (`file` = chiave di CROCETTE_CAPITOLO). */
+export async function creaCrocetteCapitolo(file: string): Promise<string | null> {
+  const { domande, minuti } = CROCETTE;
+  const { results } = await env.DB.prepare(sqlPesca({ filtro: FILTRO_NUCLEI, lotto: true }))
+    .bind(SOCIOLOGIA, 'multipla', JSON.stringify(CROCETTE_CAPITOLO[file] ?? []), 'manuale-esame', domande)
+    .all<{ id: string }>();
+  if (results.length < domande) return null;
+  const id = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO simulazioni (id, codice, formato, minuti, modalita, capitolo, allenamento) VALUES (?, ?, 'breve', ?, 'scritto', ?, 'manuale')").bind(id, SOCIOLOGIA, minuti, file),
+    ...results.map((r, i) => env.DB.prepare('INSERT INTO risposte (simulazione, ordine, domanda, massimo) VALUES (?, ?, ?, ?)').bind(id, i + 1, r.id, PUNTI.multipla)),
+    ...results.map((r) => env.DB.prepare('UPDATE domande SET usata = usata + 1 WHERE id = ?').bind(r.id)),
+  ]);
+  return id;
+}
+
 /** Rifornimento: pochi nuclei, scelti dall'agente tra i meno coperti (presenti = domande già in banca per nucleo). */
 export async function richiestaRifornimento(codice: string): Promise<RichiestaDomande> {
   const { results } = await env.DB.prepare("SELECT nucleo, COUNT(*) AS n FROM domande WHERE codice = ? AND archiviata = 0 AND nucleo != 'APERTURA' GROUP BY nucleo")
@@ -356,7 +375,7 @@ export async function creaSimulazione(
     modalita === 'orale' || ripassoDiritto
       ? { multiple: 0, aperte: p.domandeOrale, minuti: ORALE.minuti }
       : allenamento === 'manuale'
-        ? { multiple: 15, aperte: 0, minuti: 15 }
+        ? { multiple: CROCETTE.domande, aperte: 0, minuti: CROCETTE.minuti }
         : allenamento === 'beck'
           ? { multiple: 5, aperte: 2, minuti: 25 }
           : provaSociologia

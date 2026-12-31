@@ -130,7 +130,7 @@ const esitoProve = ['senza-domande', 'simulazione-eliminata', 'non-finite-elimin
   </header>
 
   {test && (
-    <ZonaTest codice={m.codice!} conteggio={test} prove={simulazioni} capitoli={m.appunti?.capitoli ?? []} argomenti={argomenti} messaggio={esitoProve} />
+    <ZonaTest codice={m.codice!} conteggio={test} prove={simulazioni} capitoli={[...(m.appunti?.capitoli ?? []), ...raccolte.flatMap((r) => r.capitoli ?? [])]} argomenti={argomenti} messaggio={esitoProve} />
   )}
   {beck && <EsameBeck codice={m.codice!} conteggio={beck} agenteOnline={agente.online} />}
 
@@ -142,7 +142,7 @@ const esitoProve = ['senza-domande', 'simulazione-eliminata', 'non-finite-elimin
           raccolte.length ? (
             <div class="raccolte">
               {raccolte.map((r, i) => (
-                <RaccoltaAppunti raccolta={r} base={base} capitoli={m.appunti!.capitoli.length} aperta={i === 0 || (!r.capitoli && inPreparazione)}>
+                <RaccoltaAppunti raccolta={r} base={base} codice={m.codice ?? undefined} capitoli={m.appunti!.capitoli.length} aperta={i === 0 || (!r.capitoli && inPreparazione)}>
                   {!r.capitoli && (
                     <Fragment>
                       <CapitoliArgomenti codice={m.codice!} base={base} capitoli={m.appunti!.capitoli} aula={aula} orale={oraleEsame} dalVivo={agente.online} />

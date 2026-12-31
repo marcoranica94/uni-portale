@@ -29,3 +29,20 @@ export function sqlPesca({ filtro, lotto = false, alternaCapitoli = false, alter
        ) ORDER BY usata, giro, docente DESC, RANDOM() LIMIT ?`
     : `SELECT id FROM domande WHERE ${condizioni} ORDER BY usata, docente DESC, RANDOM() LIMIT ?`;
 }
+
+/** Crocette del manuale per capitolo: file pubblicato degli schemi -> nuclei delle domande. */
+export const CROCETTE_CAPITOLO: Record<string, string[]> = {
+  'manuale-schemi/capitolo-1.html': ['M01A', 'M01B', 'M01'],
+  'manuale-schemi/capitolo-2.html': ['M02'],
+  'manuale-schemi/capitolo-3.html': ['M03'],
+  'manuale-schemi/capitolo-4.html': ['M04'],
+  'manuale-schemi/capitolo-5.html': ['M05'],
+  'manuale-schemi/capitolo-6.html': ['M06'],
+  'manuale-schemi/capitolo-7.html': ['M07'],
+  'manuale-schemi/capitolo-8.html': ['M08'],
+  'manuale-schemi/capitolo-13.html': ['M13'],
+  'manuale-schemi/ripasso-trasversale.html': ['M99'],
+};
+
+/** Filtro sui nuclei di un capitolo: un solo segnaposto, l'elenco in JSON. */
+export const FILTRO_NUCLEI = 'nucleo IN (SELECT value FROM json_each(?))';

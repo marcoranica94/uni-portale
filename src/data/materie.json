@@ -17,7 +17,7 @@
       {
         "id": "manuale",
         "titolo": "Manuale",
-        "nota": "I tuoi schemi del manuale. Da qui escono le 15 crocette.",
+        "nota": "I tuoi schemi del manuale. Da qui escono le 15 crocette, anche su un capitolo solo.",
         "cartella": "manuale-schemi",
         "pdf": "sociologia-schemi-manuale.pdf",
         "titoli": { "ripasso-trasversale": "I sociologi: chi ha detto cosa" }

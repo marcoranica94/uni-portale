@@ -38,7 +38,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
   <header class="intro" style={`--c: var(--materia-${m?.colore ?? 1})`}>
     <p class="etichetta"><span class="punto"></span><a href={m ? `/materie/${m.slug}` : '/'}>{m?.nome ?? sim.codice}</a></p>
     <h1>{sim.stato === 'in_corso' ? (orale && !esameBeck ? 'Interrogazione orale' : etichetta) : esameBeck ? `Risultato: ${etichetta}` : orale ? "Risultato dell'orale" : sociologia ? 'Risultato del test' : 'Risultato della simulazione'}</h1>
-    {sim.capitolo && <p class="solo-capitolo">Solo il capitolo <a href={`${appunti}/${sim.capitolo}`}>{titoloPagina(sim.capitolo)}</a></p>}
+    {sim.capitolo && <p class="solo-capitolo">{sim.allenamento === 'manuale' ? 'Solo su' : 'Solo il capitolo'} <a href={`${appunti}/${sim.capitolo}`}>{titoloPagina(sim.capitolo)}</a></p>}
     {capitoloBeck && <p class="solo-capitolo">{capitoloBeck.titolo}</p>}
     <p class="muted">{orale && sim.dal_vivo ? 'Dal vivo · ' : ''}{risposte.length} domande{orale ? ' · rispondi a voce, una domanda per volta' : ` · ${sim.minuti} minuti`}</p>
   </header>

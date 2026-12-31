@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { sqlPesca } from '../src/lib/pesca.ts';
+import { sqlPesca, CROCETTE_CAPITOLO, FILTRO_NUCLEI } from '../src/lib/pesca.ts';
 
 const SOCIOLOGIA = 'SP-70011';
 const cartella = new URL('../migrations/', import.meta.url);
@@ -39,6 +39,22 @@ test('crocette di Sociologia: a caso su tutto il manuale, non una per capitolo',
   const estrazioni = Array.from({ length: 30 }, () => pesca(db, sqlPesca({ lotto: true }), SOCIOLOGIA, 'multipla', 'manuale-esame', 15));
   assert.ok(estrazioni.some((t) => new Set(t.map((id) => capitoli.get(id))).size < quanti), 'ogni estrazione copre tutti i capitoli: pesca a giro');
   assert.ok(new Set(estrazioni.map((t) => t.join())).size > 1, 'estrazioni tutte uguali');
+});
+
+test('crocette di un capitolo: 15 diverse, solo di quel capitolo, prima le mai uscite', () => {
+  const db = banca();
+  const nuclei = new Map(db.prepare("SELECT id, nucleo FROM domande WHERE lotto = 'manuale-esame' AND archiviata = 0").all().map((r) => [String(r.id), String(r.nucleo)]));
+  // Ogni crocetta del manuale appartiene a un capitolo e a uno solo.
+  assert.deepEqual(Object.values(CROCETTE_CAPITOLO).flat().sort(), [...new Set(nuclei.values())].sort());
+  for (const [file, suoi] of Object.entries(CROCETTE_CAPITOLO)) {
+    const estrai = () => pesca(db, sqlPesca({ filtro: FILTRO_NUCLEI, lotto: true }), SOCIOLOGIA, 'multipla', JSON.stringify(suoi), 'manuale-esame', 15);
+    const prima = estrai();
+    assert.equal(new Set(prima).size, 15, file);
+    assert.ok(prima.every((id) => suoi.includes(nuclei.get(id)!)), file);
+    segna(db, prima);
+    const totale = [...nuclei.values()].filter((n) => suoi.includes(n)).length;
+    assert.equal(estrai().filter((id) => !prima.includes(id)).length, Math.min(15, totale - 15), file);
+  }
 });
 
 test('aperte su Beck: due domande di capitoli diversi', () => {

@@ -4,6 +4,8 @@
  * Il contenuto tra i tag sostituisce l'elenco: serve ai capitoli del kit, che hanno anche l'allenamento.
  */
 import type { Raccolta } from '../lib/percorso';
+import { CROCETTE_CAPITOLO } from '../lib/pesca';
+import { CROCETTE } from '../lib/simulazioni';
 
 interface Props {
   raccolta: Raccolta;
@@ -12,8 +14,11 @@ interface Props {
   /** Quanti capitoli ha il contenuto tra i tag; per l'elenco si contano da soli. */
   capitoli?: number;
   aperta?: boolean;
+  /** Codice della materia: serve ad avviare le crocette di un capitolo. */
+  codice?: string;
 }
-const { raccolta: r, base, aperta = false } = Astro.props;
+const { raccolta: r, base, aperta = false, codice } = Astro.props;
+const conCrocette = (file: string) => !!codice && Object.hasOwn(CROCETTE_CAPITOLO, file);
 // Indice, introduzioni e ripasso si vedono nell'elenco ma non sono capitoli del libro.
 const capitoli = r.capitoli?.filter((c) => c.etichetta?.startsWith('Capitolo')).length ?? Astro.props.capitoli;
 const mb = r.pdf ? (r.pdf.bytes / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 }) : null;
@@ -33,11 +38,17 @@ const breve = (etichetta: string | null) => etichetta?.replace(/^Capitolo /, 'Ca
     {r.capitoli ? (
       <ol class="capitoli">
         {r.capitoli.map((c) => (
-          <li class="capitolo">
+          <li class:list={['capitolo', { 'capitolo--test': conCrocette(c.file) }]}>
             <a class="capitolo__titolo" href={`${base}/${c.file}`}>
               <span class="capitolo__n num">{breve(c.etichetta)}</span>
               <span>{c.titolo}</span>
             </a>
+            {conCrocette(c.file) && (
+              <form method="post" action="/api/simulazioni" class="capitolo__test">
+                <input type="hidden" name="codice" value={codice} />
+                <button class="btn" type="submit" name="crocette" value={c.file}>{CROCETTE.domande} crocette<span class="visually-hidden"> su {c.titolo}</span></button>
+              </form>
+            )}
             {c.sezioni.length > 1 && (
               <details>
                 <summary><span class="num">{c.sezioni.length}</span><span class="capitolo__parola"> argomenti</span><span class="visually-hidden"> di {c.titolo}</span></summary>
@@ -83,9 +94,16 @@ const breve = (etichetta: string | null) => etichetta?.replace(/^Capitolo /, 'Ca
   .capitolo li a { display: flex; align-items: center; min-height: var(--tap-min); padding: var(--space-1) 0; font-size: var(--text-sm); line-height: 1.35; text-decoration: none; }
   .capitolo li a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 
+  .capitolo__test { position: absolute; top: 0; right: 8rem; display: flex; align-items: center; height: 60px; margin: 0; }
+  .capitolo__test .btn { padding-inline: var(--space-3); font-size: var(--text-sm); white-space: nowrap; }
+  .capitolo--test .capitolo__titolo { padding-right: 15.5rem; }
+
   @media (max-width: 560px) {
     .capitolo__parola { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .capitolo__titolo { grid-template-columns: 3.25rem minmax(0, 1fr); padding-right: 3.75rem; }
     .capitolo ul { padding-left: 3.25rem; }
+    /* Sul telefono il pulsante va sotto il titolo, che altrimenti si spezza in troppe righe. */
+    .capitolo--test .capitolo__titolo { padding-right: 3.75rem; }
+    .capitolo__test { position: static; height: auto; padding: 0 0 var(--space-3) 3.25rem; }
   }
 </style>

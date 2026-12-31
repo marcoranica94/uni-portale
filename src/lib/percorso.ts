@@ -107,10 +107,13 @@ export async function getMaterie(): Promise<Materia[]> {
   return cache;
 }
 
-/** Titolo di un documento degli appunti citato da una domanda: un capitolo o il PDF di una raccolta. */
+/** Titolo di un documento degli appunti citato da una domanda o da una prova: un capitolo, anche di una raccolta, o il PDF di una raccolta. */
 export function titoloDocumento(materia: Materia | null | undefined, file: string): string {
   const pdf = materia?.appunti?.raccolte.find((r) => r.pdf?.file === file);
-  return pdf ? `${pdf.titolo} (PDF)` : (materia?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file);
+  if (pdf) return `${pdf.titolo} (PDF)`;
+  const c = materia?.appunti?.raccolte.flatMap((r) => r.capitoli ?? []).find((x) => x.file === file);
+  if (c) return c.etichetta ? `${c.etichetta}: ${c.titolo}` : c.titolo;
+  return materia?.appunti?.capitoli.find((c) => c.file === file)?.titolo ?? file;
 }
 
 /** Quanti documenti di appunti ha la materia, raccolte comprese. */
