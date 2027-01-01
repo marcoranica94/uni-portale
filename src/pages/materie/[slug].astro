@@ -130,7 +130,7 @@ const esitoProve = ['senza-domande', 'simulazione-eliminata', 'non-finite-elimin
   </header>
 
   {test && (
-    <ZonaTest codice={m.codice!} conteggio={test} prove={simulazioni} capitoli={[...(m.appunti?.capitoli ?? []), ...raccolte.flatMap((r) => r.capitoli ?? [])]} argomenti={argomenti} messaggio={esitoProve} />
+    <ZonaTest codice={m.codice!} slug={m.slug} conteggio={test} prove={simulazioni} capitoli={[...(m.appunti?.capitoli ?? []), ...raccolte.flatMap((r) => r.capitoli ?? [])]} argomenti={argomenti} messaggio={esitoProve} />
   )}
   {beck && <EsameBeck codice={m.codice!} conteggio={beck} agenteOnline={agente.online} />}
 
@@ -271,7 +271,7 @@ const esitoProve = ['senza-domande', 'simulazione-eliminata', 'non-finite-elimin
           </form>
         )}
         {lavoroDomande?.stato === 'errore' && <p class="kit__errore">Preparazione delle domande non riuscita: {lavoroDomande.errore}</p>}
-        {simulazioni.length > 0 && <StoricoProve codice={m.codice!} prove={simulazioni} capitoli={m.appunti?.capitoli ?? []} argomenti={argomenti} />}
+        {simulazioni.length > 0 && <StoricoProve codice={m.codice!} slug={m.slug} prove={simulazioni} capitoli={m.appunti?.capitoli ?? []} argomenti={argomenti} />}
       </section>}
       <details class="pannello kit" id="kit" open={inLavorazione || (!!esito && !esitoProve) || lavoro?.stato === 'errore'}>
         <summary>Kit d’esame <span>{inLavorazione ? 'In preparazione' : kitAggiornato ? 'Pronto' : kit ? 'Da aggiornare' : 'Da preparare'}</span></summary>

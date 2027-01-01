@@ -5,6 +5,7 @@ import { accoda, getKit, ultimoLavoro } from './coda';
 import { votoDa, padronanzaCapitoli, padronanzaArgomenti, capitoliDi, leggiGiorniStudio, pianoARitroso, MAI_PROVATO, type Padronanza, type EsitoRisposta } from './calcoli';
 import { getMaterie } from './percorso';
 import { sqlPesca, CROCETTE_CAPITOLO, FILTRO_NUCLEI } from './pesca';
+import type { RigaRisposta } from './risultati';
 import { carteDaSimulazione, eliminaCarteDi, giorniConRipasso } from './ripasso';
 export { domandaValida, votoDa } from './calcoli';
 
@@ -667,6 +668,23 @@ export async function storico(codice: string, limite = 5) {
     .all<Pick<Simulazione, 'id' | 'codice' | 'formato' | 'modalita' | 'stato' | 'creata' | 'voto' | 'punti' | 'massimo' | 'capitolo' | 'argomento' | 'allenamento' | 'beck'>>();
   return results;
 }
+
+/** Pagina dei risultati: tutte le prove di una materia e le risposte già valutate. */
+export async function risultatiMateria(codice: string) {
+  const [prove, risposte] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT id, codice, formato, modalita, stato, creata, consegnata, voto, punti, massimo, capitolo, argomento, allenamento, beck
+         FROM simulazioni WHERE codice = ? ORDER BY creata`,
+    ).bind(codice),
+    env.DB.prepare(
+      `SELECT r.simulazione, d.nucleo, d.file, d.capitolo_beck AS capitoloBeck, r.punti, r.massimo
+         FROM risposte r JOIN simulazioni s ON s.id = r.simulazione JOIN domande d ON d.id = r.domanda
+        WHERE s.codice = ? AND s.stato = 'corretta' AND r.punti IS NOT NULL`,
+    ).bind(codice),
+  ]);
+  return { prove: prove.results as ProvaRisultati[], risposte: risposte.results as RigaRisposta[] };
+}
+export type ProvaRisultati = Awaited<ReturnType<typeof storico>>[number] & Pick<Simulazione, 'consegnata'>;
 
 /**
  * Consegna: corregge subito le multiple; se ci sono aperte con testo, accoda la correzione all'agente.

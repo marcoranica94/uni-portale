@@ -1,0 +1,429 @@
+---
+/** Risultati di una materia: andamento per tipo di prova, capitoli in cui si perdono punti, elenco filtrabile. */
+import Base from '../../../layouts/Base.astro';
+import { getMaterie } from '../../../lib/percorso';
+import { argomentiKit, nomeProva, risultatiMateria, CAPITOLI_BECK, SOCIOLOGIA, DIRITTO_PUBBLICO, type ProvaRisultati } from '../../../lib/simulazioni';
+import { statoAgenti } from '../../../lib/coda';
+import { CROCETTE_CAPITOLO } from '../../../lib/pesca';
+import { altezza, elenca, famiglia, leggiFiltri, media, nelPeriodo, puntiPersi, queryFiltri, ESITI, FAMIGLIE, ORDINI, PERIODI, SUFFICIENZA, type Famiglia, type Filtri, type Luogo } from '../../../lib/risultati';
+
+export const prerender = false;
+
+const m = (await getMaterie()).find((x) => x.slug === Astro.params.slug);
+if (!m?.codice) return new Response('Materia non trovata', { status: 404 });
+
+const sociologia = m.codice === SOCIOLOGIA;
+const orale = m.esame.tipo === 'Orale';
+const [{ prove, risposte }, argomenti, agente] = await Promise.all([risultatiMateria(m.codice), argomentiKit(m.codice), statoAgenti()]);
+const capitoli = [...(m.appunti?.capitoli ?? []), ...(m.appunti?.raccolte ?? []).flatMap((r) => r.capitoli ?? [])];
+const NOMI: Record<Famiglia, string> = {
+  test: sociologia ? "Test d'esame" : m.codice === DIRITTO_PUBBLICO ? 'Orale autocorretto' : 'Simulazioni scritte',
+  crocette: 'Crocette',
+  voce: sociologia ? 'Esame Beck' : 'Orale',
+  altre: 'Prove mirate',
+};
+
+const filtri = leggiFiltri(Astro.url.searchParams);
+const base = `/materie/${m.slug}/risultati`;
+const con = (x: Partial<Filtri>) => `${base}${queryFiltri({ ...filtri, ...x })}`;
+
+const numero = (n: number, decimali = 1) => n.toLocaleString('it-IT', { maximumFractionDigits: decimali });
+const data = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString('it-IT', { ...o, timeZone: 'Europe/Rome' });
+const giorno = (iso: string) => data(iso, { day: 'numeric', month: 'short' });
+const anno = (iso: string) => data(iso, { year: 'numeric' });
+const ora = (iso: string) => data(iso, { hour: '2-digit', minute: '2-digit' });
+const titoloFile = (file: string) => capitoli.find((c) => c.file === file)?.titolo ?? file;
+const bersaglio = (p: ProvaRisultati) =>
+  p.beck ? CAPITOLI_BECK.find((c) => c.n === p.beck)?.titolo : p.capitolo ? titoloFile(p.capitolo) : p.argomento ? argomenti.find((a) => a.id === p.argomento)?.titolo ?? p.argomento : null;
+/** Durata, se la prova è stata fatta in una volta sola. */
+const durata = (p: ProvaRisultati) => {
+  if (!p.consegnata) return null;
+  const minuti = Math.max(1, Math.round((Date.parse(p.consegnata) - Date.parse(p.creata)) / 60_000));
+  return minuti <= 180 ? `${minuti} min` : null;
+};
+const punteggio = (p: ProvaRisultati) => (p.stato === 'corretta' && p.massimo ? `${numero(p.punti ?? 0)} su ${numero(p.massimo)}` : null);
+
+// Tipo e periodo valgono per tutta la pagina; esito e ordine solo per l'elenco.
+const presenti = FAMIGLIE.filter((f) => prove.some((p) => famiglia(p) === f));
+const scelte = prove.filter((p) => nelPeriodo(p.creata, filtri.periodo) && (filtri.tipo === 'tutte' || famiglia(p) === filtri.tipo));
+const elenco = elenca([...scelte], filtri.esito, filtri.ordine);
+const daFinire = scelte.filter((p) => p.stato === 'in_corso').length;
+
+// Grafico: una corsia per tipo, tutte sullo stesso asse; ogni prova è un passo.
+const punti = scelte.flatMap((p) => {
+  const a = altezza(p);
+  return a ? [{ p, ...a }] : [];
+});
+const corsie = FAMIGLIE.map((f) => {
+  const suoi = punti.flatMap((x, i) => (famiglia(x.p) === f ? [{ ...x, i }] : []));
+  const voti = suoi.filter((x) => x.conVoto);
+  const ultimo = suoi.at(-1);
+  const minimo = voti.length > 2 ? voti.reduce((a, b) => (b.valore < a.valore ? b : a)) : undefined;
+  return { f, suoi, voti, ultimo, minimo, media: media(suoi.map((x) => x.p)) };
+}).filter((c) => c.suoi.length);
+const x = (i: number) => ((i + 0.5) / punti.length) * 100;
+let ultimaEtichetta = -2;
+const giorni = punti.flatMap(({ p }, i) => {
+  const nuovo = i === 0 || giorno(p.creata) !== giorno(punti[i - 1].p.creata);
+  if (!nuovo || i - ultimaEtichetta < 2) return [];
+  ultimaEtichetta = i;
+  return [{ i, testo: giorno(p.creata) }];
+});
+
+// Una frase sola: come va, a partire da ciò che va peggio.
+const conMedia = corsie.filter((c) => c.media !== null).sort((a, b) => a.media! - b.media!);
+const frase = (() => {
+  const [peggio] = conMedia;
+  if (!peggio) return null;
+  const meglio = conMedia.at(-1)!;
+  const altro = meglio !== peggio ? ` ${NOMI[meglio.f]}: ${numero(meglio.media!)}.` : '';
+  return peggio.media! < SUFFICIENZA
+    ? `${NOMI[peggio.f]} è sotto la sufficienza: ${numero(peggio.media!)} di media.${altro}`
+    : `${NOMI[peggio.f]}: ${numero(peggio.media!)} di media.${altro}${altro ? ' Sei sopra il 18 in tutto.' : ''}`;
+})();
+
+const idScelte = new Set(scelte.map((p) => p.id));
+const persi = puntiPersi(risposte.filter((r) => idScelte.has(r.simulazione)), CROCETTE_CAPITOLO);
+const nomeLuogo = (l: Luogo) => (l.tipo === 'beck' ? CAPITOLI_BECK.find((c) => String(c.n) === l.valore)?.titolo ?? `Capitolo ${l.valore}` : titoloFile(l.valore));
+const libro = (l: Luogo) => {
+  if (l.tipo === 'beck') return `Beck, capitolo ${l.valore}`;
+  const etichetta = capitoli.find((c) => c.file === l.valore) as { etichetta?: string | null } | undefined;
+  if (l.tipo === 'manuale') return etichetta?.etichetta ? `Manuale, ${etichetta.etichetta.toLowerCase()}` : 'Manuale';
+  return sociologia ? 'Beck, tutto il libro' : null;
+};
+const avviabile = (l: Luogo) => l.tipo !== 'appunti' || !!m.appunti?.capitoli.some((c) => c.file === l.valore);
+const VISTI = 5;
+const eliminata = Astro.url.searchParams.has('eliminata');
+---
+
+<Base title={`Risultati di ${m.breve}`}>
+  <header class="testata">
+    <a class="indietro" href={`/materie/${m.slug}`}>{m.nome}</a>
+    <h1>I tuoi risultati</h1>
+  </header>
+
+  {prove.length === 0 ? (
+    <div class="vuoto">
+      <p>Non hai ancora fatto prove di {m.breve}. Dalla prima in poi qui trovi voti, andamento e capitoli da ripassare.</p>
+      <a class="btn btn--primary" href={`/materie/${m.slug}#simula`}>Fai la prima prova</a>
+    </div>
+  ) : (
+    <div class="risultati" id="risultati">
+      <p class="frase">{frase ?? 'Nessun voto in trentesimi con questi filtri.'}</p>
+
+      <div class="filtri">
+        <nav class="scelta" aria-label="Tipo di prova">
+          <a href={con({ tipo: 'tutte' })} aria-current={filtri.tipo === 'tutte' ? 'true' : undefined}>Tutte</a>
+          {presenti.map((f) => <a href={con({ tipo: f })} aria-current={filtri.tipo === f ? 'true' : undefined}>{NOMI[f]}</a>)}
+        </nav>
+        <nav class="scelta" aria-label="Periodo">
+          {(Object.keys(PERIODI) as Filtri['periodo'][]).sort((a, b) => Number(a === 'sempre') - Number(b === 'sempre')).map((k) => (
+            <a href={con({ periodo: k })} aria-current={filtri.periodo === k ? 'true' : undefined}>{PERIODI[k]}</a>
+          ))}
+        </nav>
+      </div>
+
+      {corsie.length > 0 && (
+        <section class="andamento" aria-labelledby="andamento-titolo">
+          <h2 id="andamento-titolo">Andamento</h2>
+          <div class="scorri" data-scorri tabindex="0" role="group" aria-label="Voti nel tempo, una riga per tipo di prova">
+            <div class="grafico" style={`--n: ${punti.length}`}>
+              {corsie.map((c) => (
+                <div class="corsia">
+                  <div class="corsia__nome">
+                    <h3>{NOMI[c.f]}</h3>
+                    <p class="num">
+                      {c.media !== null ? <Fragment><strong>{numero(c.media)}</strong> di media</Fragment> : 'Senza voto'}
+                      <span>{c.suoi.length === 1 ? '1 prova' : `${c.suoi.length} prove`}</span>
+                    </p>
+                  </div>
+                  <div class="campo">
+                    <span class="soglia" aria-hidden="true"></span>
+                    {c.voti.length > 1 && (
+                      <svg viewBox={`0 0 ${punti.length} 30`} preserveAspectRatio="none" aria-hidden="true">
+                        <polyline points={c.voti.map((v) => `${v.i + 0.5},${30 - v.valore}`).join(' ')} />
+                      </svg>
+                    )}
+                    {c.suoi.map((v) => (
+                      <a
+                        class:list={['prova', { 'prova--senza': !v.conVoto, 'prova--destra': v.i >= punti.length / 2, 'prova--alta': v.valore >= 15 }]}
+                        style={`left: ${x(v.i)}%; bottom: ${(v.valore / 30) * 100}%`}
+                        href={`/simulazioni/${v.p.id}`}
+                      >
+                        {(v === c.ultimo || v === c.minimo) && <span class:list={['valore num', { 'valore--sotto': v === c.minimo && v !== c.ultimo && v.valore > 8 }]} aria-hidden="true">{v.conVoto ? v.valore : punteggio(v.p)}</span>}
+                        <span class="dettaglio">
+                          <strong class="num">{v.conVoto ? `${v.valore}/30` : `${punteggio(v.p)}, solo crocette`}</strong>
+                          <span>{nomeProva(v.p)}{bersaglio(v.p) && `: ${bersaglio(v.p)}`}</span>
+                          <span class="num">{giorno(v.p.creata)}, {ora(v.p.creata)}</span>
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                  <div class="scala num" aria-hidden="true"><span style="bottom: 100%">30</span><span style="bottom: 60%">18</span><span style="bottom: 0">0</span></div>
+                </div>
+              ))}
+              <div class="asse num" aria-hidden="true"><span class="asse__nome"></span><div>{giorni.map((g) => <span style={`left: ${x(g.i)}%`}>{g.testo}</span>)}</div></div>
+            </div>
+          </div>
+          <p class="nota">La linea tratteggiata è il 18. {punti.some((p) => !p.conVoto) && 'Un cerchio vuoto è una prova senza voto: contano solo le crocette giuste, e resta fuori dalla media.'}</p>
+        </section>
+      )}
+
+      <div class="colonne">
+        <section class="elenco" id="elenco" aria-labelledby="elenco-titolo">
+          <div class="elenco__testa">
+            <h2 id="elenco-titolo">Prove <span class="num" role="status">{elenco.length}</span></h2>
+            <nav class="scelta scelta--piccola" aria-label="Esito">
+              {(Object.keys(ESITI) as Filtri['esito'][]).filter((k) => k !== 'da-finire' || daFinire > 0 || filtri.esito === k).map((k) => (
+                <a href={con({ esito: k })} aria-current={filtri.esito === k ? 'true' : undefined}>{ESITI[k]}</a>
+              ))}
+            </nav>
+          </div>
+          {eliminata && <p class="messaggio" role="status">Prova eliminata.</p>}
+          {elenco.length > 0 ? (
+            <table>
+              <caption class="visually-hidden">Prove, ordine: {ORDINI[filtri.ordine].toLowerCase()}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" aria-sort={filtri.ordine === 'recenti' ? 'descending' : undefined}>
+                    <a href={con({ ordine: 'recenti' })} title="Dalla più recente">Data{filtri.ordine === 'recenti' && <span aria-hidden="true"> ↓</span>}</a>
+                  </th>
+                  <th scope="col">Prova</th>
+                  <th scope="col" class="largo">Durata</th>
+                  <th scope="col" class="largo">Punti</th>
+                  <th scope="col" aria-sort={filtri.ordine === 'peggiori' ? 'ascending' : filtri.ordine === 'migliori' ? 'descending' : undefined}>
+                    <a href={con({ ordine: filtri.ordine === 'peggiori' ? 'migliori' : 'peggiori' })} title={filtri.ordine === 'peggiori' ? ORDINI.migliori : ORDINI.peggiori}>Voto{filtri.ordine !== 'recenti' && <span aria-hidden="true"> {filtri.ordine === 'peggiori' ? '↑' : '↓'}</span>}</a>
+                  </th>
+                  <th scope="col"><span class="visually-hidden">Azioni</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {elenco.map((p) => (
+                  <tr>
+                    <td class="num tenue" title={anno(p.creata)}>{giorno(p.creata)}<small>{ora(p.creata)}</small></td>
+                    <td class="nome">
+                      <a href={`/simulazioni/${p.id}`}>{nomeProva(p)}</a>
+                      {bersaglio(p) && <small>{bersaglio(p)}</small>}
+                    </td>
+                    <td class="num tenue largo">{durata(p)}</td>
+                    <td class="num tenue largo">{punteggio(p)}</td>
+                    <td class="num voto">
+                      {p.stato === 'in_corso' ? <a href={`/simulazioni/${p.id}`}>Riprendi</a>
+                        : p.stato === 'in_correzione' ? <small class="solo">In correzione</small>
+                        : p.voto !== null ? <Fragment>{p.voto}{p.voto < SUFFICIENZA && <small>Sotto il 18</small>}</Fragment>
+                        : <small class="solo">Senza voto<span class="stretto">{punteggio(p)}</span></small>}
+                    </td>
+                    <td class="azione">
+                      <form method="post" action={`/api/simulazioni/${p.id}/elimina`} data-conferma={`Eliminare la prova del ${giorno(p.creata)}, ore ${ora(p.creata)}?`} data-conferma-dettaglio="Spariscono anche le risposte, la correzione e le carte di ripasso nate dai suoi errori. Le domande tornano disponibili nella banca." data-conferma-azione="Elimina prova">
+                        <input type="hidden" name="risultati" value={queryFiltri(filtri)} />
+                        <button type="submit" aria-label={`Elimina la prova del ${giorno(p.creata)}, ore ${ora(p.creata)}`} title="Elimina">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p class="nessuna">Nessuna prova con questi filtri. <a href={base}>Mostra tutte</a></p>
+          )}
+        </section>
+
+        <section class="persi" aria-labelledby="persi-titolo">
+          <h2 id="persi-titolo">Dove perdi punti</h2>
+          {persi.length > 0 ? (
+            <Fragment>
+              <p class="nota">Dal capitolo che ti costa di più. Le domande aperte valgono 4 punti, le crocette 1.</p>
+              <ol>
+                {persi.map((l, i) => (
+                  <li hidden={i >= VISTI} data-altro={i >= VISTI ? '' : undefined}>
+                    <div class="persi__testo">
+                      <h3>{nomeLuogo(l)}</h3>
+                      {libro(l) && <p>{libro(l)}</p>}
+                    </div>
+                    {avviabile(l) && (
+                      <form method="post" action="/api/simulazioni">
+                        <input type="hidden" name="codice" value={m.codice!} />
+                        {l.tipo === 'manuale' && <input type="hidden" name="crocette" value={l.valore} />}
+                        {l.tipo === 'beck' && <input type="hidden" name="beck" value={l.valore} />}
+                        {l.tipo === 'appunti' && <input type="hidden" name="capitolo" value={l.valore} />}
+                        {l.tipo === 'appunti' && orale && <input type="hidden" name="modalita" value="orale" />}
+                        {(l.tipo === 'beck' || (l.tipo === 'appunti' && orale)) && agente.online && <input type="hidden" name="dal_vivo" value="1" />}
+                        <button class="btn" type="submit">Allena<span class="visually-hidden"> {nomeLuogo(l)}</span></button>
+                      </form>
+                    )}
+                    <div class="barra" aria-hidden="true"><span style={`width: ${(l.persi / l.massimo) * 100}%`}></span></div>
+                    <p class="persi__conto num">{numero(l.persi)} {l.persi === 1 ? 'punto perso' : 'punti persi'} su {numero(l.massimo)}</p>
+                  </li>
+                ))}
+              </ol>
+              {persi.length > VISTI && <button class="link" type="button" data-mostra-altri>Mostra altri {persi.length - VISTI} capitoli</button>}
+            </Fragment>
+          ) : (
+            <p class="nota">{risposte.some((r) => idScelte.has(r.simulazione)) ? 'Nessun punto perso in queste prove.' : 'Nessuna risposta corretta ancora, con questi filtri.'}</p>
+          )}
+        </section>
+      </div>
+    </div>
+  )}
+</Base>
+
+<script>
+  // I filtri sono collegamenti normali. Qui si aggiorna solo il contenuto, senza perdere la posizione nella pagina.
+  const qui = location.pathname;
+  const scorriAllaFine = () => document.querySelectorAll<HTMLElement>('[data-scorri]').forEach((s) => { s.scrollLeft = s.scrollWidth; });
+  let richiesta = 0;
+  let ricerca = location.search;
+  const carica = async (url: string) => {
+    const mia = ++richiesta;
+    const vecchio = document.getElementById('risultati');
+    vecchio?.setAttribute('aria-busy', 'true');
+    try {
+      const r = await fetch(url);
+      const nuovo = r.ok ? new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('risultati') : null;
+      if (mia !== richiesta) return false;
+      if (!nuovo || !vecchio) throw new Error();
+      vecchio.replaceWith(nuovo);
+      scorriAllaFine();
+      return true;
+    } catch {
+      if (mia === richiesta) location.href = url;
+      return false;
+    }
+  };
+  document.addEventListener('click', async (e) => {
+    const t = e.target as Element;
+    const altri = t.closest('[data-mostra-altri]');
+    if (altri) {
+      const voci = document.querySelectorAll<HTMLElement>('[data-altro]');
+      voci.forEach((v) => { v.hidden = false; });
+      voci[0]?.querySelector<HTMLElement>('button')?.focus();
+      altri.remove();
+      return;
+    }
+    const link = t.closest<HTMLAnchorElement>('#risultati a');
+    if (!link || link.pathname !== qui || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    const gruppo = link.closest('nav')?.getAttribute('aria-label');
+    const testo = link.textContent?.replace(/[↑↓]/g, '').trim();
+    if (!(await carica(link.href))) return;
+    history.pushState(null, '', link.href);
+    ricerca = location.search;
+    const ambito = gruppo ? `nav[aria-label="${gruppo}"] a` : 'th a';
+    [...document.querySelectorAll<HTMLAnchorElement>(`#risultati ${ambito}`)].find((a) => a.textContent?.replace(/[↑↓]/g, '').trim() === testo)?.focus({ preventScroll: true });
+  });
+  window.addEventListener('popstate', () => {
+    if (location.search !== ricerca) carica(location.href);
+    ricerca = location.search;
+  });
+  // L'avviso di eliminazione non deve tornare ricaricando la pagina.
+  const u = new URL(location.href);
+  if (u.searchParams.has('eliminata')) { u.searchParams.delete('eliminata'); history.replaceState(null, '', u); ricerca = u.search; }
+  scorriAllaFine();
+</script>
+
+<style>
+  .testata { display: grid; gap: var(--space-2); }
+  .indietro { display: inline-flex; align-items: center; justify-self: start; min-height: var(--tap-min); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+  .vuoto { display: grid; gap: var(--space-4); justify-items: start; max-width: 56ch; font-size: var(--text-lg); }
+  .risultati { display: grid; gap: var(--space-6); min-width: 0; transition: opacity var(--dur) var(--ease); }
+  .risultati[aria-busy] { opacity: 0.55; }
+  .frase { max-width: 48ch; margin-top: calc(-1 * var(--space-4)); font-size: var(--text-xl); line-height: 1.35; }
+  h2 { font-size: var(--text-xl); font-weight: var(--weight-semibold); }
+  .nota { max-width: 68ch; font-size: var(--text-sm); color: var(--color-ink-muted); }
+
+  .filtri { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3) var(--space-5); }
+  .scelta { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .scelta a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--color-ink-muted); font-weight: var(--weight-semibold); text-decoration: none; }
+  .scelta a:hover { background: var(--color-surface-muted); color: var(--color-ink); }
+  .scelta a[aria-current] { background: var(--color-accent-soft); color: var(--color-accent); }
+  .scelta--piccola a { font-size: var(--text-sm); }
+
+  /* Grafico: HTML posizionato in percentuale, così testo e cerchi non si deformano. */
+  .andamento { display: grid; gap: var(--space-3); min-width: 0; }
+  .scorri { overflow-x: auto; }
+  .grafico { --scala: 2.25rem; min-width: calc(var(--n) * 28px + var(--scala)); }
+  .corsia { display: grid; grid-template-columns: minmax(0, 1fr) var(--scala); }
+  .corsia + .corsia { margin-top: var(--space-4); padding-top: var(--space-4); border-top: var(--border); }
+  .corsia__nome { position: sticky; left: 0; grid-column: 1 / -1; justify-self: start; display: flex; align-items: baseline; gap: var(--space-3); }
+  .corsia__nome p { display: flex; align-items: baseline; gap: 0.35em; font-size: var(--text-sm); color: var(--color-ink-muted); }
+  .corsia__nome strong { font-size: var(--text-lg); color: var(--color-ink); }
+  .corsia__nome span { margin-left: 0.5em; }
+  .campo { position: relative; height: 104px; margin: 26px 0 10px; border-bottom: 1px solid var(--color-rule-strong); }
+  .soglia { position: absolute; inset: auto 0 60%; border-top: 1px dashed var(--color-rule-strong); }
+  .campo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  polyline { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .prova { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 0 -14px -14px; border-radius: 50%; }
+  .prova::before { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--color-accent); box-shadow: 0 0 0 2px var(--color-paper); }
+  .prova--senza::before { background: var(--color-paper); border: 2px solid var(--color-accent); }
+  .prova:hover, .prova:focus-visible { z-index: 3; }
+  .prova:hover::before, .prova:focus-visible::before { box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-accent); }
+  .valore { position: absolute; bottom: 21px; font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: 1; color: var(--color-ink); white-space: nowrap; padding: 1px 3px; border-radius: 3px; background: var(--color-paper); }
+  .valore--sotto { top: 21px; bottom: auto; }
+  .dettaglio { position: absolute; left: 32px; bottom: -8px; display: grid; width: max-content; max-width: 240px; padding: var(--space-2) var(--space-3); border: var(--border); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-raised); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: 1.35; opacity: 0; visibility: hidden; pointer-events: none; }
+  .dettaglio strong { color: var(--color-ink); }
+  .prova--alta .dettaglio { top: -8px; bottom: auto; }
+  .prova--destra .dettaglio { left: auto; right: 32px; }
+  .prova:hover .dettaglio, .prova:focus-visible .dettaglio { opacity: 1; visibility: visible; }
+  .scala { position: sticky; right: 0; z-index: 2; height: 104px; margin: 26px 0 10px; background: var(--color-paper); font-size: var(--text-xs); color: var(--color-ink-muted); }
+  .scala span { position: absolute; right: 0; transform: translateY(50%); line-height: 1; }
+  .asse { display: grid; grid-template-columns: 0 minmax(0, 1fr); padding-right: var(--scala); font-size: var(--text-xs); color: var(--color-ink-muted); }
+  .asse div { position: relative; height: 1.5em; }
+  .asse div span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  .colonne { display: grid; gap: var(--space-7); }
+  .colonne > section { min-width: 0; align-content: start; }
+  .elenco { scroll-margin-top: var(--space-4); }
+  .elenco__testa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-3); }
+  .elenco__testa h2 span { margin-left: 0.25em; font-weight: var(--weight-regular); color: var(--color-ink-muted); }
+  .messaggio { margin-bottom: var(--space-3); font-weight: var(--weight-semibold); color: var(--color-accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th { padding: 0 var(--space-3) 0 0; border-bottom: 1px solid var(--color-rule-strong); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--color-ink-muted); text-align: left; white-space: nowrap; }
+  th a { display: inline-flex; align-items: center; gap: 0.3em; min-height: var(--tap-min); color: inherit; text-decoration: none; }
+  th a:hover { color: var(--color-accent); text-decoration: underline; }
+  td { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: var(--border); vertical-align: top; }
+  td small { display: block; font-size: var(--text-xs); font-weight: var(--weight-regular); line-height: 1.35; color: var(--color-ink-muted); }
+  td .solo { line-height: 1.5rem; }
+  td .solo .stretto { line-height: 1.35; }
+  .tenue { color: var(--color-ink-muted); white-space: nowrap; }
+  .nome { width: 100%; overflow-wrap: anywhere; }
+  .nome a { color: var(--color-ink); font-weight: var(--weight-semibold); text-decoration: none; }
+  .nome a:hover { color: var(--color-accent); text-decoration: underline; }
+  .voto { font-weight: var(--weight-semibold); white-space: nowrap; }
+  .stretto { display: block; }
+  .azione { padding-block: var(--space-1); padding-right: 0; }
+  .azione form, .persi form { margin: 0; }
+  .azione button { display: grid; place-items: center; width: var(--tap-min); height: var(--tap-min); border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-ink-muted); cursor: pointer; }
+  .azione button:hover { background: var(--color-danger-soft); color: var(--color-danger); }
+  .azione svg { width: 14px; height: 14px; }
+  .nessuna { padding: var(--space-4) 0; border-top: var(--border); color: var(--color-ink-muted); }
+
+  .persi ol { margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+  .persi h2 { margin-bottom: var(--space-2); }
+  .persi li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-4) 0; border-top: var(--border); }
+  .persi h3 { line-height: 1.3; }
+  .persi__testo p, .persi__conto { font-size: var(--text-sm); color: var(--color-ink-muted); }
+  .persi .btn { padding: 0 var(--space-4); }
+  .barra { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--color-raised); overflow: hidden; }
+  .barra span { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); }
+  .persi__conto { grid-column: 1 / -1; }
+  .link { min-height: var(--tap-min); padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--color-accent); text-decoration: underline; cursor: pointer; }
+
+  @media (max-width: 640px) {
+    .largo { display: none; }
+    .scelta { gap: 0; }
+  }
+  @media (min-width: 641px) { .stretto { display: none; } }
+  @media (min-width: 900px) {
+    .grafico { --nome: 11rem; min-width: calc(var(--n) * 28px + var(--nome) + var(--scala)); }
+    .corsia { grid-template-columns: var(--nome) minmax(0, 1fr) var(--scala); align-items: center; }
+    .corsia__nome { z-index: 4; grid-column: auto; justify-self: stretch; align-self: stretch; display: grid; align-content: center; gap: var(--space-1); background: var(--color-paper); }
+    .corsia__nome p { flex-wrap: wrap; }
+    .corsia__nome strong { font-size: var(--text-xl); }
+    .corsia__nome span { flex-basis: 100%; margin: 0; }
+    .asse { grid-template-columns: var(--nome) minmax(0, 1fr); }
+    .asse__nome { position: sticky; left: 0; z-index: 1; background: var(--color-paper); }
+    .colonne { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 64px; }
+  }
+</style>

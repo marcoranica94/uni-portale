@@ -222,6 +222,7 @@ const sufficiente = (sim.voto ?? 0) >= 18;
 
       <div class="fine">
         {m && <a class="btn btn--primary" href={`/materie/${m.slug}#${esameBeck ? 'esame-beck' : 'simula'}`}>{esameBeck ? 'Fai un altro esame Beck' : sociologia ? 'Fai un altro test' : 'Nuova simulazione'}</a>}
+        {m && <a class="btn" href={`/materie/${m.slug}/risultati`}>Tutti i risultati</a>}
         <form method="post" action={`/api/simulazioni/${sim.id}/elimina`} data-conferma="Eliminare questa simulazione?" data-conferma-dettaglio="Spariscono anche le risposte, la correzione e le carte di ripasso nate dai suoi errori. Le domande tornano disponibili nella banca." data-conferma-azione="Elimina simulazione">
           <button type="submit" class="link">Elimina dallo storico</button>
         </form>

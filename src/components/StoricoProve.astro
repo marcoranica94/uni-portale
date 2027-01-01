@@ -4,12 +4,14 @@ import { nomeProva, type storico } from '../lib/simulazioni';
 
 interface Props {
   codice: string;
+  /** Materia: porta alla pagina con tutti i risultati. */
+  slug: string;
   prove: Awaited<ReturnType<typeof storico>>;
   /** Titoli di capitoli e argomenti, per dire su che cosa era una prova mirata. */
   capitoli: { file: string; titolo: string }[];
   argomenti: { id: string; titolo: string }[];
 }
-const { codice, prove, capitoli, argomenti } = Astro.props;
+const { codice, slug, prove, capitoli, argomenti } = Astro.props;
 const nonFinite = prove.filter((s) => s.stato === 'in_corso').length;
 const giornoBreve = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' });
 const giorno = (iso: string) => new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Rome' });
@@ -46,6 +48,7 @@ const esito = (s: (typeof prove)[number]) =>
     })}
   </tbody>
 </table>
+<a class="tutti" href={`/materie/${slug}/risultati`}>Tutti i risultati</a>
 {nonFinite > 1 && (
   <form method="post" action="/api/simulazioni/non-finite" class="pulisci" data-conferma={`Eliminare le ${nonFinite} prove da finire?`} data-conferma-dettaglio="Sono quelle mai consegnate: le prove corrette restano nello storico." data-conferma-azione={`Elimina le ${nonFinite} da finire`}>
     <input type="hidden" name="codice" value={codice} />
@@ -133,6 +136,13 @@ const esito = (s: (typeof prove)[number]) =>
   .elimina:hover {
     background: var(--color-danger-soft);
     color: var(--color-danger);
+  }
+  .tutti {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
   }
   .pulisci {
     margin-top: var(--space-2);

@@ -5,6 +5,7 @@ import { PROVA_SOCIOLOGIA, type contaTest, type storico } from '../lib/simulazio
 
 interface Props {
   codice: string;
+  slug: string;
   conteggio: Awaited<ReturnType<typeof contaTest>>;
   prove: Awaited<ReturnType<typeof storico>>;
   capitoli: { file: string; titolo: string }[];
@@ -12,7 +13,7 @@ interface Props {
   /** Esito dell'ultima azione (prova eliminata, domande che mancano). */
   messaggio?: string;
 }
-const { codice, conteggio, prove, capitoli, argomenti, messaggio } = Astro.props;
+const { codice, slug, conteggio, prove, capitoli, argomenti, messaggio } = Astro.props;
 const testNuovi = Math.floor(conteggio.nuove / PROVA_SOCIOLOGIA.multiple);
 ---
 
@@ -45,7 +46,7 @@ const testNuovi = Math.floor(conteggio.nuove / PROVA_SOCIOLOGIA.multiple);
   <div class="fatte">
     <h3>Le tue prove</h3>
     {prove.length > 0
-      ? <StoricoProve codice={codice} prove={prove} capitoli={capitoli} argomenti={argomenti} />
+      ? <StoricoProve codice={codice} slug={slug} prove={prove} capitoli={capitoli} argomenti={argomenti} />
       : <p class="muted">Qui trovi le prove fatte, con il punteggio e la correzione.</p>}
   </div>
 </section>
